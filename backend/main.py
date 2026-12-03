@@ -40,7 +40,7 @@ db.init_db()
 
 @app.on_event("startup")
 def _start_daily_scheduler() -> None:
-    """每天 02:00 触发采集最新；失败不补偿。"""
+    """每天 01:30 打开 9222 → 01:40 同步登录态 → 02:00 采集最新；失败不补偿。"""
     from backend.scheduler import start_scheduler
     start_scheduler()
 

@@ -310,6 +310,23 @@ table.dt{width:100%;border-collapse:collapse;font-size:12.5px}
 table.dt th,table.dt td{border-bottom:1px solid #f0f2f5;padding:5px 8px;text-align:left;white-space:nowrap}
 table.dt th{background:#fafbfc;color:var(--muted);font-weight:600}
 table.dt td.num{text-align:right;font-variant-numeric:tabular-nums}
+table.dt th.th-sort{cursor:pointer;user-select:none}
+table.dt th.th-sort:hover{color:var(--blue)}
+table.dt th.th-sort::after{content:"⇅";margin-left:4px;font-size:9px;opacity:.35}
+table.dt th.th-sort.sorted-asc::after{content:"↑";opacity:.9;color:var(--blue)}
+table.dt th.th-sort.sorted-desc::after{content:"↓";opacity:.9;color:var(--blue)}
+.neg-cell{white-space:nowrap;text-align:center}
+.neg-done{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11px;
+  color:#a93226;background:#fff5f4;border:1px solid #f1a7a0}
+.neg-bar{position:sticky;top:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;
+  gap:8px 10px;padding:8px 12px;margin:0 0 10px;background:#fff5f4;
+  border:1px solid #f1c8c3;border-radius:6px;font-size:12.5px;color:#7a271a}
+.neg-bar .sp{flex:1}
+.neg-bar .neg-camp{max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.neg-bar > span,.neg-bar > b,.neg-bar label{white-space:nowrap}
+.neg-bar .btn{height:28px;padding:0 12px;font-size:12.5px;white-space:nowrap}
+.neg-bar select{height:26px;border:1px solid var(--bd-d);border-radius:4px;
+  padding:0 4px;background:#fff;font:inherit}
 .wrapx{max-height:420px;overflow:auto}
 .hbar{display:inline-block;height:9px;background:#cfe0ff;border-radius:2px;vertical-align:middle}
 .empty{color:var(--muted);font-size:13px;padding:18px;text-align:center}
@@ -2325,7 +2342,7 @@ function kpis(sum) {
   </div>`;
 }
 
-function hourTable(hours, title) {
+function hourTable(hours, title, tkey = "hour") {
   if (!hours || !hours.length) return `<div class="empty">无分时数据</div>`;
   const maxCost = Math.max(...hours.map(h => +(h.metrics?.adCost || 0)), 1);
   const tot = hours.reduce((a, h) => a + (+(h.metrics?.adCost || 0)), 0);
@@ -2342,13 +2359,13 @@ function hourTable(hours, title) {
             tot ? (m.adCost / tot * 100).toFixed(1) + "%" : "-"}</span></td>
       <td class="num">${fmtN(m.adOrderNum)}</td></tr>`;
   }).join("");
-  return `<div class="wrapx"><table class="dt">
-    <thead><tr><th>${title || "时段"}</th><th>曝光</th><th>点击</th><th>花费</th>
-    <th title="该时段花费占当日合计的比例">花费占比</th><th>订单</th></tr></thead>
+  return `<div class="wrapx"><table class="dt" data-tkey="${esc(tkey)}">
+    <thead><tr><th>${title || "时段"}</th><th data-sort="1">曝光</th><th data-sort="1">点击</th><th data-sort="1">花费</th>
+    <th title="该时段花费占当日合计的比例">花费占比</th><th data-sort="1">订单</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
 }
 
-function sumTable(items, kind = "", active = "") {
+function sumTable(items, kind = "", active = "", tkey = "") {
   const rows = items.map(([name, sum, key]) => {
     const clickable = kind && key;
     return `<tr class="${clickable ? "sheet-row" : ""}${clickable && key === active ? " on" : ""}"` +
@@ -2361,21 +2378,21 @@ function sumTable(items, kind = "", active = "") {
     <td class="num">${sum.impressions ? (sum.clicks / sum.impressions * 100).toFixed(2) + "%" : "-"}</td>
     <td class="num">${fmtN(sum.adOrderNum)}</td></tr>`;
   }).join("");
-  return `<table class="dt"><thead><tr><th>维度</th><th>曝光</th><th>点击</th><th>花费</th>
-    <th>${metricTip("CPC")}</th><th>${metricTip("CTR")}</th><th>订单</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<table class="dt" data-tkey="sum-${esc(tkey || kind || "default")}"><thead><tr><th>维度</th><th data-sort="1">曝光</th><th data-sort="1">点击</th><th data-sort="1">花费</th>
+    <th data-sort="1">${metricTip("CPC")}</th><th data-sort="1">${metricTip("CTR")}</th><th data-sort="1">订单</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function sheetTable(entries, active, kind, nameFn) {
+function sheetTable(entries, active, kind, nameFn, tkey = "") {
   if (!entries || !entries.length) return `<div class="empty">无数据</div>`;
   const keys = entries.map(([k]) => k);
   // 不显示 sheet 标签行；默认展示排序后的第一个明细，点击汇总行切换。
   const selected = keys.includes(active) ? active : keys[0];
   const summary = `<div class="pad">${
     sumTable(entries.map(([k, v]) => [nameFn(v.label || k, k), v.sum, k]),
-             kind, selected)
+             kind, selected, tkey)
   }</div>`;
   const item = (entries.find(([k]) => k === selected) || [])[1] || {};
-  const detail = `<div class="pad">${hourTable(item.hours || [], "小时")}</div>`;
+  const detail = `<div class="pad">${hourTable(item.hours || [], "小时", `${tkey || kind}-${selected}-hour`)}</div>`;
   return `${summary}${detail}`;
 }
 
@@ -2386,10 +2403,10 @@ function card(title, inner, tags = "") {
 function trendTable(rows) {
   const maxCost = Math.max(...rows.map(r => +r.cost || 0), 1);
   const totCost = rows.reduce((a, x) => a + (+x.cost || 0), 0);
-  return `<div class="wrapx"><table class="dt"><thead><tr>
-    <th>日期</th><th>曝光</th><th>点击</th><th>${metricTip("CTR")}</th><th>花费</th>
+  return `<div class="wrapx"><table class="dt" data-tkey="trend"><thead><tr>
+    <th>日期</th><th data-sort="1">曝光</th><th data-sort="1">点击</th><th data-sort="1">${metricTip("CTR")}</th><th data-sort="1">花费</th>
     <th title="该行花费占所选区间总花费的比例">花费占比</th>
-    <th>${metricTip("CPC")}</th><th>订单</th><th>加购</th></tr></thead><tbody>${
+    <th data-sort="1">${metricTip("CPC")}</th><th data-sort="1">订单</th><th data-sort="1">加购</th></tr></thead><tbody>${
     rows.map(r => `<tr>
       <td>${r.date}</td>
       <td class="num">${fmtN(r.impressions)}</td>
@@ -2407,9 +2424,9 @@ function trendTable(rows) {
 function hourAggTable(rows) {
   const maxCost = Math.max(...rows.map(r => +r.cost || 0), 1);
   const totCost = rows.reduce((a, x) => a + (+x.cost || 0), 0);
-  return `<div class="wrapx"><table class="dt"><thead><tr>
-    <th>时段</th><th>曝光</th><th>点击</th><th>花费</th>
-    <th title="该时段花费占区间合计的比例">花费占比</th><th>订单</th><th>覆盖天数</th>
+  return `<div class="wrapx"><table class="dt" data-tkey="hour-agg"><thead><tr>
+    <th>时段</th><th data-sort="1">曝光</th><th data-sort="1">点击</th><th data-sort="1">花费</th>
+    <th title="该时段花费占区间合计的比例">花费占比</th><th data-sort="1">订单</th><th data-sort="1">覆盖天数</th>
     </tr></thead><tbody>${
     rows.map(r => `<tr>
       <td>${esc(r.hour)}</td>
@@ -2438,30 +2455,35 @@ function renderBody() {
   }
   if (curLevel === "campaign") {
     const c = d.campaign || {};
-    out.push(card(`广告活动 24 小时 · ${d.date}`, kpis(c.sum) + hourTable(c.hours, "小时")));
+    out.push(card(`广告活动 24 小时 · ${d.date}`,
+      kpis(c.sum) + hourTable(c.hours, "小时", "camp-hour")));
     if (c.placements) {
       out.push(card("活动 × 广告位（当日）",
         sheetTable(orderedEntries(c.placements, PLACEMENT_ORDER),
-                   placementSheet, "placement", placementCN)));
+                   placementSheet, "placement", placementCN, "camp-placement")));
     }
     if (c.targets) {
       out.push(card("活动 × 投放（当日）",
-        sheetTable(Object.entries(c.targets), targetSheet, "target", targetCN)));
+        sheetTable(Object.entries(c.targets), targetSheet, "target", targetCN,
+                   "camp-target")));
     }
   }
 
   if (curLevel === "groups") {
     (d.groups || []).forEach(g => {
-      out.push(card(`广告组 · ${g.name}`, kpis(g.sum) + hourTable(g.hours, "小时"),
+      out.push(card(`广告组 · ${g.name}`,
+        kpis(g.sum) + hourTable(g.hours, "小时", `group-${g.id}-hour`),
         `<span class="tag">id ${g.id}</span>`));
       if (g.placements) {
         out.push(card(`组 · 广告位（当日）`,
           sheetTable(orderedEntries(g.placements, PLACEMENT_ORDER),
-                     placementSheet, "placement", placementCN)));
+                     placementSheet, "placement", placementCN,
+                     `group-${g.id}-placement`)));
       }
       if (g.targets && Object.keys(g.targets).length) {
         out.push(card(`组 · 投放（当日）`,
-          sheetTable(Object.entries(g.targets), targetSheet, "target", targetCN)));
+          sheetTable(Object.entries(g.targets), targetSheet, "target", targetCN,
+                     `group-${g.id}-target`)));
       }
     });
     if (!(d.groups || []).length) out.push(card("广告组", `<div class="empty">无数据</div>`));
@@ -2472,7 +2494,8 @@ function renderBody() {
       const sum = p.sum || {};
       const pl = p.placements || [], mt = p.match || [];
       let inner = kpis(p.sum);
-      inner += `<div class="sub">广告总量 · 24 小时</div>${hourTable(p.total, "小时")}`;
+      inner += `<div class="sub">广告总量 · 24 小时</div>${
+        hourTable(p.total, "小时", `prod-${p.asin}-hour`)}`;
       if (pl.length) {
         const entries = pl.map(x => [String(x.code || x.label || ""),
           { ...x, label: x.label || x.code || "" }]);
@@ -2482,13 +2505,15 @@ function renderBody() {
           return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
         });
         inner += `<div class="sub">广告位（${pl.length}）</div>`
-          + sheetTable(entries, placementSheet, "placement", placementCN);
+          + sheetTable(entries, placementSheet, "placement", placementCN,
+                       `prod-${p.asin}-placement`);
       }
       if (mt.length) {
         const entries = mt.map(x => [String(x.code || x.label || ""),
           { ...x, label: x.label || x.code || "" }]);
         inner += `<div class="sub">投放（${mt.length}）</div>`
-          + sheetTable(entries, targetSheet, "target", targetCN);
+          + sheetTable(entries, targetSheet, "target", targetCN,
+                       `prod-${p.asin}-target`);
       }
       const isOpen = openProducts.has(String(p.asin || ""));
       out.push(`<details class="card" data-product="${esc(p.asin || "")}" ${isOpen ? "open" : ""}><summary>
@@ -2505,10 +2530,12 @@ function renderBody() {
   if (curLevel === "search") {
     const s = d.search || {};
     const kw = s.keyword || [];
-    out.push(card(`活动级搜索词（${kw.length}）`, kwTable(kw)));
+    out.push(negToolbar());
+    out.push(card(`活动级搜索词（${kw.length}）`, kwTable(kw, "kw-campaign")));
     const byG = s.byGroup || {};
     for (const [gid, v] of Object.entries(byG)) {
-      out.push(card(`组级搜索词 · ${gid}（${(v.keyword || []).length}）`, kwTable(v.keyword || [])));
+      out.push(card(`组级搜索词 · ${gid}（${(v.keyword || []).length}）`,
+        kwTable(v.keyword || [], "kw-group-" + gid)));
     }
     const asin = s.asin || [];
     out.push(card(`搜索 ASIN（${asin.length}）`, asinTable(asin)));
@@ -2568,6 +2595,13 @@ function renderBody() {
   }
 
   $("body").innerHTML = out.join("");
+  $("body").querySelectorAll("[data-neg-term]").forEach(el => {
+    el.onclick = () => toggleNegMark(el.dataset.negTerm || "", el.dataset.negCn || "");
+  });
+  if ($("negSubmit")) $("negSubmit").onclick = submitNegBatch;
+  if ($("negClear")) $("negClear").onclick = clearNegMarks;
+  if ($("negMatchType")) $("negMatchType").onchange = (e) => { NEG_MATCH = e.target.value; };
+  initSortable($("body"));
   $("body").querySelectorAll("details[data-product]").forEach(el => {
     el.addEventListener("toggle", () => {
       if (el.open) openProducts.add(el.dataset.product || "");
@@ -2600,14 +2634,177 @@ async function importStore() {
   await loadDbMeta();
 }
 
-function kwTable(rows) {
+/* ---------- 表头点击排序（查询视图通用） ---------- */
+const SORT_STATE = new Map();
+function cellNum(td) {
+  if (!td) return null;
+  const raw = String(td.textContent || "").trim();
+  if (!raw || raw === "-") return null;
+  const v = parseFloat(raw.replace(/[^\d.\-]/g, ""));
+  return Number.isFinite(v) ? v : null;
+}
+function applySort(tbl, idx, dir) {
+  const tb = tbl.tBodies[0];
+  if (!tb || !tb.rows.length) return;
+  const rows = [...tb.rows].map((tr, i) => ({ tr, i, v: cellNum(tr.cells[idx]) }));
+  if (!rows.some(r => r.v !== null)) return;
+  rows.sort((a, b) => {
+    if (a.v === null && b.v === null) return a.i - b.i;
+    if (a.v === null) return 1;
+    if (b.v === null) return -1;
+    return dir === "asc" ? a.v - b.v : b.v - a.v;
+  });
+  rows.forEach(r => tb.appendChild(r.tr));
+  tbl.querySelectorAll("th").forEach((th, i) => {
+    th.classList.toggle("sorted-asc", i === idx && dir === "asc");
+    th.classList.toggle("sorted-desc", i === idx && dir === "desc");
+  });
+}
+function initSortable(root) {
+  if (!root) return;
+  root.querySelectorAll("table.dt").forEach((tbl, ti) => {
+    if (!tbl.dataset.tkey) tbl.dataset.tkey = "dt-auto-" + ti;
+    const saved = SORT_STATE.get(tbl.dataset.tkey);
+    if (saved) applySort(tbl, saved.idx, saved.dir);
+    tbl.querySelectorAll("th[data-sort]").forEach(th => {
+      th.classList.add("th-sort");
+      if (th.dataset.sortBound) return;
+      th.dataset.sortBound = "1";
+      th.onclick = () => {
+        const idx = [...th.parentNode.children].indexOf(th);
+        const cur = SORT_STATE.get(tbl.dataset.tkey);
+        const dir = cur && cur.idx === idx && cur.dir === "desc" ? "asc" : "desc";
+        SORT_STATE.set(tbl.dataset.tkey, { idx, dir });
+        applySort(tbl, idx, dir);
+      };
+    });
+  });
+}
+
+/* ---------- 活动级否定关键词：本地标记 → 批量提交 ---------- */
+const NEG_MARKS = new Map();      // `${campaignId}|${term}` -> {campaignId, term, cn}
+const NEG_DONE = new Set();       // 本次会话已成功提交的词
+let NEG_MATCH = "negativeExact";  // 批量提交时使用的匹配方式
+const negKeyOf = (campaignId, term) =>
+  `${campaignId}|${String(term || "").trim().toLowerCase()}`;
+function negCampaignId() {
+  if (MODE === "db") return String(DB_RUN || "");
+  const meta = META || {};
+  const cur = CUR_CAMPAIGN || {};
+  return String(meta.campaignId || meta.campaign_id
+    || cur.campaignId || cur.campaign_id || "");
+}
+function negCampaignName() {
+  const cur = (DATA || {}).campaign || {};
+  const meta = META || {};
+  const cid = negCampaignId();
+  const local = (CAMPS || []).find(x => String(x.campaign_id) === String(cid));
+  return String(cur.name || meta.campaignName || meta.name
+    || (local && local.name) || cid);
+}
+function negMarked(campaignId, term) {
+  return NEG_MARKS.has(negKeyOf(campaignId, term));
+}
+function negPending(campaignId = negCampaignId()) {
+  return [...NEG_MARKS.values()].filter(x => x.campaignId === campaignId);
+}
+function toggleNegMark(term, keywordCn = "") {
+  const campaignId = negCampaignId();
+  if (!campaignId) { toast("缺少广告活动，无法标记否定"); return; }
+  const key = negKeyOf(campaignId, term);
+  if (NEG_MARKS.has(key)) NEG_MARKS.delete(key);
+  else NEG_MARKS.set(key, { campaignId, term: String(term || ""), cn: keywordCn });
+  renderBody();
+}
+function negToolbar() {
+  const campaignId = negCampaignId();
+  const items = negPending(campaignId);
+  if (!items.length) return "";
+  const name = negCampaignName();
+  return `<div class="neg-bar">
+    <b>待否定 ${items.length} 个</b>
+    <span class="neg-camp" title="${esc(name)}">${esc(name)}${name === campaignId ? "" : " · " + esc(campaignId)}</span>
+    <span class="muted">本地标记，未提交</span>
+    <span class="sp"></span>
+    <label>匹配方式
+      <select id="negMatchType">
+        <option value="negativeExact"${NEG_MATCH === "negativeExact" ? " selected" : ""}>否定精准</option>
+        <option value="negativePhrase"${NEG_MATCH === "negativePhrase" ? " selected" : ""}>否定词组</option>
+      </select>
+    </label>
+    <button type="button" class="btn ghost" id="negClear">清空标记</button>
+    <button type="button" class="btn" id="negSubmit">提交否定（${items.length}）</button>
+  </div>`;
+}
+function clearNegMarks() {
+  negPending().forEach(x => NEG_MARKS.delete(negKeyOf(x.campaignId, x.term)));
+  renderBody();
+}
+async function submitNegBatch() {
+  const campaignId = negCampaignId();
+  const items = negPending(campaignId);
+  if (!campaignId || !items.length) return;
+  const label = NEG_MATCH === "negativePhrase" ? "否定词组" : "否定精准";
+  if (!confirm(`将 ${items.length} 个搜索词提交为「${label}」活动级否定？\n\n`
+    + `活动：${negCampaignName()}\n\n提交后立即写入赛狐。`)) return;
+  const btn = $("negSubmit");
+  if (btn) { btn.disabled = true; btn.textContent = "提交中…"; }
+  try {
+    const r = await fetch("/api/ads/actions/campaign-negative-keywords", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        campaign_id: campaignId,
+        keywords: items.map(x => ({
+          keyword: x.term, match_type: NEG_MATCH, keyword_cn: x.cn || "",
+        })),
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    const results = Array.isArray(d.results) ? d.results : [];
+    if (!r.ok && !results.length) {
+      throw new Error(d.message || d.detail || `HTTP ${r.status}`);
+    }
+    const okTerms = new Set(results.filter(x => x.ok)
+      .map(x => String(x.keyword || "").trim().toLowerCase()));
+    items.forEach(x => {
+      if (!okTerms.has(x.term.trim().toLowerCase())) return;
+      NEG_MARKS.delete(negKeyOf(campaignId, x.term));
+      NEG_DONE.add(negKeyOf(campaignId, x.term));
+    });
+    if (d.message) toast(d.message);
+    const fails = results.filter(x => !x.ok);
+    if (fails.length) {
+      const first = fails[0];
+      toast(`失败 ${fails.length} 个：${first.keyword} · ${first.message || ""}`.slice(0, 90));
+    }
+    renderBody();
+  } catch (e) {
+    toast("提交失败：" + String(e.message || e).slice(0, 90));
+  } finally {
+    const alive = $("negSubmit");
+    if (alive) { alive.disabled = false; alive.textContent = `提交否定（${negPending(campaignId).length}）`; }
+  }
+}
+
+function kwTable(rows, tkey = "kw") {
   if (!rows || !rows.length) return `<div class="empty">当日无搜索词</div>`;
-  return `<div class="wrapx"><table class="dt"><thead><tr>
-    <th>搜索词</th><th>中文翻译</th><th>匹配</th><th>曝光</th><th>点击</th><th>${metricTip("CTR")}</th>
-    <th>花费</th><th>订单</th><th>加购</th></tr></thead><tbody>${
+  const campaignId = negCampaignId();
+  return `<div class="wrapx"><table class="dt" data-tkey="${esc(tkey)}"><thead><tr>
+    <th>搜索词</th><th class="neg-cell">操作</th><th>中文翻译</th><th>匹配</th><th data-sort="1">曝光</th><th data-sort="1">点击</th><th data-sort="1">${metricTip("CTR")}</th>
+    <th data-sort="1">花费</th><th data-sort="1">订单</th><th data-sort="1">加购</th></tr></thead><tbody>${
     rows.map(r => {
+      const term = String(r.query || "");
+      const key = negKeyOf(campaignId, term);
+      const marked = NEG_MARKS.has(key);
+      const btn = NEG_DONE.has(key)
+        ? `<span class="neg-done" title="本次已提交活动级否定">已否定</span>`
+        : `<button type="button" class="op-btn neg${marked ? " on" : ""}" data-neg-term="${esc(term)}"
+             data-neg-cn="${esc(termZh(term) === "翻译中…" ? "" : termZh(term))}"
+             title="${marked ? "点击取消标记" : "标记为待否定（提交后写入赛狐）"}">${
+               marked ? "已标记" : "否定"}</button>`;
       return `<tr>
-      <td>${esc(r.query)}</td><td>${esc(termZh(r.query))}</td><td>${esc(matchCN(r.matchType || "-"))}</td>
+      <td>${esc(r.query)}</td><td class="neg-cell">${btn}</td>
+      <td>${esc(termZh(r.query))}</td><td>${esc(matchCN(r.matchType || "-"))}</td>
       <td class="num">${fmtN(r.impressions)}</td><td class="num">${fmtN(r.clicks)}</td>
       <td class="num">${r.ctr ? (+r.ctr).toFixed(2) + "%" : "-"}</td>
       <td class="num">${money(r.adCost)}</td><td class="num">${fmtN(r.adOrderNum)}</td>
@@ -2617,9 +2814,9 @@ function kwTable(rows) {
 
 function asinTable(rows) {
   if (!rows || !rows.length) return `<div class="empty">当日无搜索 ASIN</div>`;
-  return `<div class="wrapx"><table class="dt"><thead><tr>
-    <th>ASIN</th><th>匹配</th><th>曝光</th><th>点击</th><th>花费</th>
-    <th>竞品价</th><th>评分</th></tr></thead><tbody>${
+  return `<div class="wrapx"><table class="dt" data-tkey="search-asin"><thead><tr>
+    <th>ASIN</th><th>匹配</th><th data-sort="1">曝光</th><th data-sort="1">点击</th><th data-sort="1">花费</th>
+    <th data-sort="1">竞品价</th><th data-sort="1">评分</th></tr></thead><tbody>${
     rows.map(r => `<tr><td class="mono">${esc(r.query)}</td><td>${esc(matchCN(r.matchType || "-"))}</td>
       <td class="num">${fmtN(r.impressions)}</td><td class="num">${fmtN(r.clicks)}</td>
       <td class="num">${money(r.adCost)}</td><td class="num">${money(r.price)}</td>

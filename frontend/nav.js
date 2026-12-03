@@ -304,9 +304,19 @@
     try {
       const r = await fetch("/api/daily/latest/schedule");
       const d = await r.json();
-      schedule.textContent = d.next_run
-        ? `定时任务：每天 02:00 · 下一次 ${d.next_run}（失败不补偿）`
-        : "定时任务：未启用";
+      const jobs = d.jobs || [];
+      if (!d.enabled) {
+        schedule.textContent = "定时任务：未启用";
+      } else if (jobs.length) {
+        const plan = jobs.map(j => `${j.time} ${j.label}`).join(" · ");
+        const next = jobs.map(j => j.next_run).filter(Boolean).sort()[0] || d.next_run;
+        schedule.innerHTML = `定时任务：${escapeHtml(plan)}<br>`
+          + `<span class="muted">下一次 ${escapeHtml(next || "-")}（失败不补偿）</span>`;
+      } else {
+        schedule.textContent = d.next_run
+          ? `定时任务：每天 02:00 · 下一次 ${d.next_run}（失败不补偿）`
+          : "定时任务：未启用";
+      }
     } catch (e) {
       schedule.textContent = "定时任务：状态读取失败";
     }
