@@ -2,7 +2,7 @@
 """只读查询与工具清单 API。"""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -53,6 +53,104 @@ def action_catalog(action: str = "") -> Dict[str, Any]:
 def local_campaigns() -> Dict[str, Any]:
     rows = CampaignAnalysisService().campaigns()
     return {"ok": True, "count": len(rows), "rows": rows}
+
+
+class TermApplyRequest(BaseModel):
+    campaign_id: str
+    terms: List[str] = []
+    bid_overrides: Dict[str, float] = {}
+
+
+@router.post("/term-apply/preview")
+def term_apply_preview(req: TermApplyRequest):
+    """按页面标记生成处置指令（只读，不写赛狐）。"""
+    from backend.ads_ops import term_apply
+    if not req.terms:
+        return JSONResponse(status_code=400, content={"ok": False,
+                                                      "message": "未选择搜索词"})
+    try:
+        return term_apply.build_preview(req.campaign_id, req.terms)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(status_code=500, content={
+            "ok": False, "message": f"{type(exc).__name__}: {str(exc)[:300]}"})
+
+
+@router.post("/term-apply/execute")
+def term_apply_execute(req: TermApplyRequest):
+    """确认后执行：新增/更新否定与关键词，逐条返回结果。"""
+    from backend.ads_ops import term_apply
+    if not req.terms:
+        return JSONResponse(status_code=400, content={"ok": False,
+                                                      "message": "未选择搜索词"})
+    try:
+        return term_apply.execute(req.campaign_id, req.terms, req.bid_overrides)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(status_code=500, content={
+            "ok": False, "message": f"{type(exc).__name__}: {str(exc)[:300]}"})
+
+
+class RankFetchRequest(BaseModel):
+    campaign: str
+    max_page: int = 2
+    limit: int = 80
+
+
+@router.post("/term-rank/fetch")
+def term_rank_fetch(req: RankFetchRequest):
+    """录入活动后自动抓取该活动搜索词的广告位/自然位（后台任务）。"""
+    from backend.ads_ops import term_rank_fetch as svc
+    if not str(req.campaign or "").strip():
+        return JSONResponse(status_code=400, content={"ok": False,
+                                                      "message": "请输入活动名称或 ID"})
+    return svc.start(req.campaign, req.max_page, req.limit)
+
+
+@router.get("/term-rank/job/{job_id}")
+def term_rank_job(job_id: str):
+    from backend.ads_ops import term_rank_fetch as svc
+    return svc.get(job_id)
+
+
+@router.get("/term-ranks")
+def term_ranks(campaign_id: str = "") -> Dict[str, Any]:
+    """搜索词排名快照（每个活动+词取最近一次），附带本地处置计划。"""
+    from urllib.parse import quote
+
+    from backend import ads_store
+    rows = ads_store.term_ranks_latest(campaign_id)
+    plans = ads_store.get_term_plans(campaign_id)
+    for r in rows:
+        r["amazon_url"] = ("https://www.amazon.co.jp/s?k="
+                           + quote(str(r.get("term") or "")))
+        p = plans.get((r["campaign_id"], r["term"])) or {}
+        plan = {k: int(p.get(k) or 0) for k in ads_store.PLAN_BOOL_FIELDS}
+        plan["remark"] = str(p.get("remark") or "")
+        r["plan"] = plan
+    return {"ok": True, "campaigns": ads_store.term_rank_campaigns(),
+            "items": rows, "count": len(rows),
+            "fetched_at": max((r.get("fetched_at") or "" for r in rows), default="")}
+
+
+class TermPlanRequest(BaseModel):
+    campaign_id: str
+    term: str
+    field: str
+    value: Any = None
+
+
+@router.post("/term-plan")
+def save_term_plan(req: TermPlanRequest):
+    """保存单个词的处置计划（自动/手动否定与匹配方式），不写入赛狐。"""
+    from backend import ads_store
+    try:
+        row = ads_store.set_term_plan(req.campaign_id, req.term, req.field, req.value)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"ok": False,
+                                                      "message": str(exc)})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(status_code=500, content={"ok": False,
+                                                      "message": str(exc)[:300]})
+    return {"ok": True, "plan": row}
 
 
 @router.get("/campaign-groups")

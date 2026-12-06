@@ -10,6 +10,7 @@
     { key: "online", label: "在线产品", href: "/?view=online" },
     { key: "daily", label: "广告数据", href: "/static/daily-probe.html" },
     { key: "analysis", label: "活动分析", href: "/campaign-analysis" },
+    { key: "rank", label: "搜索词排名", href: "/rank-monitor" },
     { key: "agent", label: "智能体", href: "/agent" },
     { key: "system", label: "系统管理", action: "system" },
   ];
@@ -21,6 +22,7 @@
     if (path === "/agent") return "agent";
     if (path === "/search-ops") return "daily";
     if (path === "/campaign-analysis") return "analysis";
+    if (path === "/rank-monitor") return "rank";
     if (path === "/static/api-docs.html") return "api";
 
     if (path === "/static/daily-probe.html") return "daily";
@@ -53,7 +55,7 @@
     // 按内容宽度显示，不能拉满整行；否则菜单右侧会出现空的蓝色边框。
     bar.style.flex = "0 0 auto";
     bar.style.width = "auto";
-    bar.style.maxWidth = "calc(100vw - 430px)";
+    bar.style.maxWidth = "calc(100vw - 400px)";
     bar.style.minWidth = "0";
     bar.style.overflowX = "auto";
     bar.style.flexWrap = "nowrap";
@@ -74,6 +76,11 @@
         location.href = href;
       });
     });
+    // 窄屏下菜单可横向滚动：把当前页签滚到可视区，避免"当前页"被挤出屏幕。
+    const activeBtn = bar.querySelector(".seg-btn.active");
+    if (activeBtn && typeof activeBtn.scrollIntoView === "function") {
+      activeBtn.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
 
     let right = document.querySelector(".topbar-right");
     if (!right) {

@@ -1303,7 +1303,8 @@ theme 项额外带 `legacyKeywordTextCn`、`tips`（长文案说明）。实测 
 
 | 功能 | 路径（前缀 `.../api/sellfox/`） |
 |---|---|
-| 新增关键词 | `spKeyword/createKeywords`、`spKeyword/asyncCreateKeywords` |
+| **新增关键词（实测）** | `sp/create/target/create`（见 21.3.1） |
+| ~~新增关键词（作废）~~ | `spKeyword/createKeywords` 实测 404；`asyncCreateKeywords` 参数校验不通过 |
 | 改竞价 | `spKeyword/updateBid` |
 | 暂停/启用 | `spKeyword/updateState` |
 | 批量改（单店/多店） | `spKeyword/updateBatch`、`spKeyword/updateBatchMultiShop` |
@@ -1311,8 +1312,30 @@ theme 项额外带 `legacyKeywordTextCn`、`tips`（长文案说明）。实测 
 | 建议竞价 | `spKeyword/getSuggestedBid`、`getSuggestedBidByText`、`getSuggestedBidMultiShop`、`batchGetSuggestedBid` |
 | 关键词推荐 | `spKeyword/suggestKeywords`、`suggestKeywordsByAsin` |
 
-**关键词列表读取接口暂未定位**（`multiple/keyword/getAllKeywordData` 等 5 种路径均 404），
-关键词模块（关键词投放 tab）待后续专项分析。
+**关键词列表读取接口**：`multiple/target/getAllTargetData`，body 传
+`{"shopIdList":[...],"campaignIdList":[...],"adType":"sp","targetType":"keyword",
+ "matchTypes":[],"statusList":["enabled","paused"],"startDate":"2020-01-01","endDate":"<今天>",
+ "pageNo":1,"pageSize":500,"fromSingle":true,"useAdvanced":false}`
+（旧记录称"未定位"，实测可用）。
+
+### 21.3.1 给已有广告组加关键词（2026-12-05 抓包实测）
+
+```
+POST .../api/sellfox/sp/create/target/create      （JSON）
+{"uid":402058,"shopId":"711811","campaignId":"55550943690995",
+ "groupId":"240307978438174","keywordTarget":true,
+ "keywords":[{"isAdd":true,"keywordText":"zzzprobeonly","keywordTextCn":"zzzprobeonly",
+              "matchType":"broad","sourceBid":"","_XID":"row_283","bid":"30"}],
+ "targetings":[]}
+→ {"code":0,"msg":"success","data":{"targetList":[],"targetErrMsg":[]}}
+```
+
+- `uid` = `/api/account/user.json` 的 `data.user.id`；`groupId` 是 **Amazon adGroupId**
+- `matchType`：`broad` / `phrase` / `exact`（否定用 `negativeExact` / `negativePhrase`，走另一个接口）
+- 创建**异步**：`targetList` 常为空数组，需延迟 2~6 秒读回确认
+- 失败信息在 `targetErrMsg`
+- 归档：`spKeyword/archive`，form：`shopId + id`（赛狐内部 id）
+- UI 坑：行内竞价为空时点「确定」**没有任何提示也不会提交**，必须先「添加」进列表并填竞价
 
 ### 21.4 创建页 UI 坑
 

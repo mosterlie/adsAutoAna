@@ -143,6 +143,31 @@ CREATE TABLE IF NOT EXISTS fact_competitor (
   PRIMARY KEY (term, asin)
 );
 
+CREATE TABLE IF NOT EXISTS fact_term_rank (
+  campaign_id TEXT NOT NULL, term TEXT NOT NULL, fetched_at TEXT NOT NULL,
+  asin TEXT, page INTEGER, position INTEGER, ad_index INTEGER, sponsored INTEGER,
+  organic_page INTEGER, organic_position INTEGER, organic_asin TEXT,
+  price REAL, title TEXT, clicks REAL DEFAULT 0, cost REAL DEFAULT 0,
+  orders REAL DEFAULT 0, pages_scanned INTEGER DEFAULT 0,
+  PRIMARY KEY (campaign_id, term, fetched_at)
+);
+CREATE INDEX IF NOT EXISTS idx_term_rank_camp ON fact_term_rank (campaign_id, fetched_at);
+
+-- 搜索词处置计划（本地标记，不自动写赛狐）
+-- 自动：否定方式（精准/词组）；手动：匹配方式（广告/词组/精准）+ 否定方式（精准/词组）
+CREATE TABLE IF NOT EXISTS term_plan (
+  campaign_id TEXT NOT NULL, term TEXT NOT NULL,
+  auto_match_exact INTEGER DEFAULT 0, auto_match_phrase INTEGER DEFAULT 0,
+  auto_neg_exact INTEGER DEFAULT 0, auto_neg_phrase INTEGER DEFAULT 0,
+  manual_match TEXT DEFAULT '',
+  manual_match_ad INTEGER DEFAULT 0,
+  manual_match_exact INTEGER DEFAULT 0, manual_match_phrase INTEGER DEFAULT 0,
+  manual_neg_exact INTEGER DEFAULT 0, manual_neg_phrase INTEGER DEFAULT 0,
+  remark TEXT DEFAULT '',
+  updated_at TEXT,
+  PRIMARY KEY (campaign_id, term)
+);
+
 CREATE TABLE IF NOT EXISTS fetch_log (
   batch_id TEXT PRIMARY KEY, entity_type TEXT, entity_id TEXT,
   date TEXT, started_at TEXT, finished_at TEXT,
@@ -177,11 +202,36 @@ def get_conn() -> sqlite3.Connection:
     return conn
 
 
+def _ensure_columns(conn: sqlite3.Connection, table: str,
+                    cols: Dict[str, str]) -> None:
+    """给已存在的表补列（SQLite 没有 IF NOT EXISTS ADD COLUMN）。"""
+    have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+    for name, ddl in (cols or {}).items():
+        if name not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
 def init(conn: Optional[sqlite3.Connection] = None) -> None:
     own = conn is None
     conn = conn or get_conn()
     try:
         conn.executescript(DDL)
+        _ensure_columns(conn, "fact_term_rank", {
+            "orders": "REAL DEFAULT 0",
+            "organic_page": "INTEGER",
+            "organic_position": "INTEGER",
+            "organic_asin": "TEXT",
+        })
+        _ensure_columns(conn, "term_plan", {
+            "auto_match_exact": "INTEGER DEFAULT 0",
+            "auto_match_phrase": "INTEGER DEFAULT 0",
+            "manual_match_ad": "INTEGER DEFAULT 0",
+            "manual_match_exact": "INTEGER DEFAULT 0",
+            "manual_match_phrase": "INTEGER DEFAULT 0",
+            "manual_neg_exact": "INTEGER DEFAULT 0",
+            "manual_neg_phrase": "INTEGER DEFAULT 0",
+            "remark": "TEXT DEFAULT ''",
+        })
         conn.commit()
     finally:
         if own:
@@ -1464,6 +1514,153 @@ def competitor_items(term: str,
         rs = conn.execute("SELECT * FROM fact_competitor WHERE term=?"
                           " ORDER BY position", (term,)).fetchall()
         return [dict(r) for r in rs]
+    finally:
+        if own:
+            conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 我方产品在搜索词下的排名（一次抓取一条，按活动+词保留历史）
+# ---------------------------------------------------------------------------
+def write_term_ranks(campaign_id: str, fetched_at: str,
+                     rows: List[Dict[str, Any]],
+                     conn: Optional[sqlite3.Connection] = None) -> int:
+    """写入一次排名快照。
+
+    每行: {term, clicks, cost, asin, page, position, ad_index, sponsored,
+           price, title, pages_scanned}
+    未命中我方时 asin 为空、page/position 为 None。
+    """
+    own = conn is None
+    conn = conn or get_conn()
+    n = 0
+    try:
+        init(conn)
+        for r in rows or []:
+            term = str(r.get("term") or "").strip()
+            if not term:
+                continue
+            conn.execute(
+                "INSERT OR REPLACE INTO fact_term_rank"
+                "(campaign_id,term,fetched_at,asin,page,position,ad_index,"
+                " sponsored,organic_page,organic_position,organic_asin,"
+                " price,title,clicks,cost,orders,pages_scanned)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (str(campaign_id), term, str(fetched_at),
+                 str(r.get("asin") or ""), r.get("page"), r.get("position"),
+                 r.get("ad_index"), 1 if r.get("sponsored") else 0,
+                 r.get("organic_page"), r.get("organic_position"),
+                 str(r.get("organic_asin") or ""),
+                 r.get("price"), (r.get("title") or "")[:200],
+                 _num(r.get("clicks")), _num(r.get("cost")),
+                 _num(r.get("orders")),
+                 int(r.get("pages_scanned") or 0)))
+            n += 1
+        conn.commit()
+        return n
+    finally:
+        if own:
+            conn.close()
+
+
+def term_ranks_latest(campaign_id: str = "",
+                      conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]:
+    """每个活动+词取最近一次快照。"""
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        init(conn)
+        sql = """
+            SELECT r.* FROM fact_term_rank r
+            JOIN (SELECT campaign_id, term, MAX(fetched_at) mx
+                  FROM fact_term_rank GROUP BY campaign_id, term) m
+              ON m.campaign_id=r.campaign_id AND m.term=r.term
+             AND m.mx=r.fetched_at
+            WHERE (?='' OR r.campaign_id=?)
+            ORDER BY COALESCE(r.clicks,0) DESC, r.term
+        """
+        rs = conn.execute(sql, (campaign_id, campaign_id)).fetchall()
+        return [dict(r) for r in rs]
+    finally:
+        if own:
+            conn.close()
+
+
+def term_rank_campaigns(conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, Any]]:
+    """有排名快照的活动列表（含最近抓取时间）。"""
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        init(conn)
+        rs = conn.execute("""
+            WITH latest AS (
+              SELECT campaign_id, MAX(fetched_at) mx FROM fact_term_rank GROUP BY campaign_id
+            )
+            SELECT r.campaign_id, COUNT(*) terms, MAX(r.fetched_at) fetched_at,
+                   COALESCE(c.name, '') name
+            FROM fact_term_rank r
+            JOIN latest l ON l.campaign_id=r.campaign_id AND l.mx=r.fetched_at
+            LEFT JOIN dim_campaign c ON c.campaign_id=r.campaign_id
+            GROUP BY r.campaign_id
+            ORDER BY fetched_at DESC
+        """).fetchall()
+        return [{"campaign_id": r["campaign_id"], "name": r["name"] or "",
+                 "terms": r["terms"], "fetched_at": r["fetched_at"] or ""}
+                for r in rs]
+    finally:
+        if own:
+            conn.close()
+
+
+PLAN_FIELDS = ("auto_neg_exact", "auto_neg_phrase",
+               "manual_match_ad", "manual_match_phrase", "manual_match_exact",
+               "manual_neg_exact", "manual_neg_phrase", "remark")
+PLAN_BOOL_FIELDS = PLAN_FIELDS[:-1]
+
+
+def get_term_plans(campaign_id: str = "",
+                   conn: Optional[sqlite3.Connection] = None) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    """读取处置计划，键为 (campaign_id, term)。"""
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        init(conn)
+        if campaign_id:
+            rs = conn.execute("SELECT * FROM term_plan WHERE campaign_id=?",
+                              (campaign_id,)).fetchall()
+        else:
+            rs = conn.execute("SELECT * FROM term_plan").fetchall()
+        return {(r["campaign_id"], r["term"]): dict(r) for r in rs}
+    finally:
+        if own:
+            conn.close()
+
+
+def set_term_plan(campaign_id: str, term: str, field: str, value: Any,
+                  conn: Optional[sqlite3.Connection] = None) -> Dict[str, Any]:
+    """更新单个处置字段（勾选 0/1），返回该词最新计划。"""
+    if field not in PLAN_FIELDS:
+        raise ValueError(f"不支持的字段 {field}")
+    if field == "remark":
+        val: Any = str(value or "").strip()[:200]
+    else:
+        val = 1 if value in (1, "1", True, "true", "on") else 0
+    own = conn is None
+    conn = conn or get_conn()
+    try:
+        init(conn)
+        conn.execute(
+            "INSERT INTO term_plan(campaign_id,term,updated_at) VALUES(?,?,?)"
+            " ON CONFLICT(campaign_id,term) DO NOTHING",
+            (str(campaign_id), str(term), NOW()))
+        conn.execute(
+            f"UPDATE term_plan SET {field}=?, updated_at=?"
+            " WHERE campaign_id=? AND term=?",
+            (val, NOW(), str(campaign_id), str(term)))
+        conn.commit()
+        row = conn.execute("SELECT * FROM term_plan WHERE campaign_id=? AND term=?",
+                           (str(campaign_id), str(term))).fetchone()
+        return dict(row) if row else {}
     finally:
         if own:
             conn.close()

@@ -99,6 +99,12 @@ def campaign_analysis_page():
     return FileResponse(os.path.join(FRONTEND_DIR, "campaign-analysis.html"))
 
 
+@app.get("/rank-monitor")
+def rank_monitor_page():
+    """搜索词排名快照（我方产品在第几页/第几位）。"""
+    return FileResponse(os.path.join(FRONTEND_DIR, "rank-monitor.html"))
+
+
 @app.get("/campaign-groups")
 def campaign_groups_page():
     """赛狐实时活动与广告组总览。"""

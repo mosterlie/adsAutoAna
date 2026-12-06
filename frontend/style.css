@@ -12,7 +12,7 @@ a{color:inherit;text-decoration:none}
 
 /* 顶栏: 品牌 + 一级菜单(数据表格/产品视角/在线产品/配置管理) + 同步数据 + 登录态 */
 .topbar{height:46px;background:linear-gradient(90deg,#2b5fd0,#3a72e8);display:flex;
-  align-items:center;padding:0 14px;color:#fff;gap:14px}
+  align-items:center;padding:0 14px;color:#fff;gap:14px;overflow-x:auto}
 .topbar-slim{height:46px}
 .logo{display:flex;align-items:center;gap:7px;font-weight:700;font-size:15px;flex:0 0 auto}
 .logo-mark{width:22px;height:22px;border-radius:5px;background:#fff;color:#2b5fd0;
@@ -25,7 +25,8 @@ html[data-initial-view="product"] #tableView,
 html[data-initial-view="online"] #tableView,
 html[data-initial-view="bulk"] #tableView,
 html[data-initial-view="adcreator"] #tableView{display:none}
-.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto}
+.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:nowrap}
+.topbar-right .btn,.topbar-right .btn-ghost{white-space:nowrap;flex:0 0 auto}
 .topbar-right .muted{color:rgba(255,255,255,.82);font-size:12px}
 .nav-api-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;
   border:1px solid rgba(255,255,255,.42);border-radius:5px;background:rgba(255,255,255,.08);
@@ -87,7 +88,8 @@ html[data-initial-view="adcreator"] #tableView{display:none}
 .clock{font-size:12px;opacity:.9}
 /* 顶栏一级菜单: 深色底上的分段控件(未选透明, 选中白底蓝字) */
 .seg-top{border-color:rgba(255,255,255,.42);flex:0 0 auto}
-.seg-top .seg-btn{height:27px;background:transparent;color:#eaf1ff}
+/* 一级菜单项较多(8 个)时收紧内边距, 窄屏也能尽量多显示 */
+.seg-top .seg-btn{height:27px;padding:0 9px;font-size:12.5px;background:transparent;color:#eaf1ff}
 .seg-top .seg-btn+.seg-btn{border-left-color:rgba(255,255,255,.32)}
 .seg-top .seg-btn:hover{background:rgba(255,255,255,.16);color:#fff}
 .seg-top .seg-btn.active{background:#fff;color:var(--blue);font-weight:600}

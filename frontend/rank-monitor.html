@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>搜索词排名 - XI狐ERP</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+body{background:var(--bg)}
+.wrap{max-width:1680px;margin:0 auto;padding:0 12px 40px}
+.panel{background:#fff;border:1px solid var(--bd);border-radius:4px;margin-top:10px;padding:12px}
+.row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+.fld{display:flex;flex-direction:column;gap:4px}
+.fld label{font-size:12px;color:var(--muted)}
+.fld select,.fld input{height:30px;border:1px solid var(--bd-d);border-radius:4px;padding:0 8px;font-size:13px;background:#fff}
+.fld select{min-width:380px;max-width:640px}
+.fld input[type=text]{width:260px}
+.btn{height:30px;padding:0 14px;border-radius:4px;border:1px solid var(--blue);
+  background:var(--blue);color:#fff;font-size:13px;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--blue)}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.kpi{border:1px solid var(--bd);background:#fcfdff;border-radius:4px;padding:6px 12px;font-size:12px;color:var(--muted)}
+.kpi b{font-size:15px;color:var(--txt);margin-left:4px}
+table.dt{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
+table.dt th,table.dt td{border-bottom:1px solid #f0f2f5;padding:6px 8px;text-align:left;white-space:nowrap}
+table.dt thead{position:sticky;top:0;z-index:2;background:#fafbfc}
+table.dt th{background:#fafbfc;color:var(--muted);font-weight:600;text-align:center;
+  border-bottom:1px solid var(--bd);border-right:1px solid #f2f4f7}
+table.dt th.grp,table.dt thead tr:last-child th{text-align:center}
+/* 否定方式下的列：浅红底，便于和匹配方式区分 */
+table.dt th.negcol,table.dt td.negcol{background:#fff1f0}
+table.dt tbody tr:hover td.negcol{background:#ffe4e0}
+table.dt th[data-sort]{cursor:pointer;user-select:none}
+table.dt th[data-sort]:hover{color:var(--blue)}
+table.dt th[data-sort]::after{content:"⇅";margin-left:4px;font-size:9px;opacity:.35}
+table.dt th.sorted-asc::after{content:"↑";opacity:.9;color:var(--blue)}
+table.dt th.sorted-desc::after{content:"↓";opacity:.9;color:var(--blue)}
+table.dt td.num{text-align:right;font-variant-numeric:tabular-nums}
+table.dt tbody tr:hover td{background:#f7f9ff}
+.term{color:var(--blue);text-decoration:none;font-weight:600}
+.term:hover{text-decoration:underline}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;border:1px solid var(--bd)}
+.tag.p1{color:#087f5b;background:#e6fcf5;border-color:#8fd3b9}
+.tag.p2{color:#b54708;background:#fff8eb;border-color:#f5d08a}
+.tag.none{color:#b42318;background:#fff1f0;border-color:#f1a7a0}
+.tag.ad{color:#a93226;background:#fff5f4;border-color:#f1a7a0}
+.tag.org{color:#3b5bdb;background:#eef2ff;border-color:#c7d2fe}
+.muted{color:var(--muted)}
+.note{font-size:12px;color:var(--muted);line-height:1.7;padding:8px 2px 0}
+.plan-chk{text-align:center}
+.plan-chk input[type=checkbox]{width:15px;height:15px;cursor:pointer}
+/* 长文本列：超出省略，悬停用 title 显示全文 */
+.ell{display:inline-block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  vertical-align:bottom}
+.ell-term{max-width:220px}
+.ell-zh{max-width:170px}
+.ell-time{max-width:86px;color:var(--muted)}
+.plan-remark{width:100%;box-sizing:border-box;height:30px;border:1px solid #d0d5dd;
+  border-radius:6px;padding:0 10px;font-size:12.5px;background:#fcfdff;
+  transition:border-color .15s,box-shadow .15s,background .15s}
+.plan-remark::placeholder{color:#a9b1bd}
+.plan-remark:hover{border-color:#9db7e8}
+.plan-remark:focus{outline:none;border-color:var(--blue);background:#fff;
+  box-shadow:0 0 0 3px rgba(58,114,232,.14)}
+/* 备注列吸附在右侧，横向滚动时始终完整可见 */
+table.dt th.remark-col,table.dt td.remark-col{position:sticky;right:0;z-index:3;
+  background:#fff;border-left:1px solid var(--bd);
+  box-shadow:-8px 0 10px -8px rgba(16,24,40,.20);width:300px;min-width:300px}
+table.dt thead th.remark-col{z-index:4;background:#fafbfc}
+table.dt tbody tr:hover td.remark-col{background:#f7f9ff}
+.tip{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);background:#0f172a;color:#fff;
+  padding:8px 14px;border-radius:4px;font-size:12.5px;opacity:0;pointer-events:none;
+  transition:opacity .18s;z-index:50}
+.tip.on{opacity:.92}
+.selcol{width:34px;text-align:center}
+.selbar{display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px 12px;
+  background:#eef4ff;border:1px solid #c7d7fe;border-radius:6px;font-size:12.5px;color:#1e3a8a}
+.selbar .sp{flex:1}
+.mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;z-index:60}
+.mask.on{display:flex;align-items:center;justify-content:center}
+.dialog{background:#fff;border-radius:8px;width:min(1080px,94vw);max-height:88vh;
+  display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.dialog header{display:flex;align-items:center;gap:10px;padding:12px 16px;
+  border-bottom:1px solid var(--bd);font-size:14px;font-weight:600}
+.dialog header .sp{flex:1}
+.dialog header .x{border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}
+.dialog .body{padding:12px 16px;overflow:auto}
+.dialog footer{display:flex;justify-content:flex-end;gap:10px;padding:12px 16px;
+  border-top:1px solid var(--bd)}
+.act-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.act-tbl th,.act-tbl td{border-bottom:1px solid #f0f2f5;padding:6px 8px;text-align:left;white-space:nowrap}
+.act-tbl th{background:#fafbfc;color:var(--muted);position:sticky;top:0}
+.act-tbl td.wrap{white-space:normal;max-width:320px}
+.chg{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;border:1px solid}
+.chg.create{color:#087f5b;background:#e6fcf5;border-color:#8fd3b9}
+.chg.skip{color:#667085;background:#f2f4f7;border-color:#d0d5dd}
+.chg.error,.chg.failed{color:#b42318;background:#fff1f0;border-color:#f1a7a0}
+.chg.done{color:#1d4ed8;background:#eef2ff;border-color:#c7d2fe}
+.bid-edit{width:88px;height:26px;border:1px solid var(--bd-d);border-radius:4px;
+  padding:0 6px;font-size:12px}
+.bid-hint{font-size:10.5px;color:var(--muted);margin-top:2px;white-space:nowrap}
+.link-btn{border:0;background:none;color:var(--blue);cursor:pointer;font-size:12px;padding:0}
+.link-btn:hover{text-decoration:underline}
+.detail-row td{background:#fcfdff;white-space:normal}
+.detail-grid{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;
+  font-size:12px;color:#475467;line-height:1.6}
+.sum{display:flex;gap:14px;margin-bottom:10px;font-size:12.5px;color:var(--muted)}
+.sum b{color:var(--txt)}
+.wrapx{max-height:calc(100vh - 300px);overflow:auto;border:1px solid var(--bd);border-radius:4px;margin-top:8px}
+.empty{color:var(--muted);font-size:13px;padding:26px;text-align:center}
+</style>
+</head>
+<body>
+<header class="topbar topbar-slim">
+  <div class="logo"><span class="logo-mark">狐</span><span class="logo-text">XI狐ERP</span></div>
+  <div class="seg seg-top">
+    <button class="seg-btn" onclick="location.href='/'">广告活动</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <div class="row">
+      <div class="fld"><label>广告活动</label><select id="camp"></select></div>
+      <div class="fld"><label>显示</label>
+        <select id="st" style="min-width:140px">
+          <option value="">全部</option>
+          <option value="p1">首页出现</option>
+          <option value="p2">第 2 页出现</option>
+          <option value="none">前 2 页未出现</option>
+        </select>
+      </div>
+      <div class="fld"><label>筛选</label><input type="text" id="q" placeholder="搜索词 / ASIN"></div>
+      <button class="btn ghost" id="reload">刷新</button>
+      <span class="muted" id="meta" style="font-size:12px"></span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <div class="fld" style="flex:1;min-width:240px">
+        <label>抓取活动</label>
+        <input type="text" id="campFetch" style="width:100%"
+          placeholder="活动名称或 ID，如 CA_排水沟_B0HJCLZPM4">
+      </div>
+      <button class="btn" id="btnFetch">抓取排名</button>
+    </div>
+    <div class="muted" style="font-size:12px;margin-top:4px">
+      按该活动的搜索词逐词抓广告位/自然位，完成后自动切到该活动（每词每页约 10~15 秒）
+    </div>
+    <div class="selbar" id="fetchBar" style="display:none"></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="selbar" id="selBar" style="display:none"></div>
+    <div class="note" id="note"></div>
+  </div>
+
+  <div class="wrapx" id="wrap">
+    <div class="empty">加载中…</div>
+  </div>
+</div>
+
+<div class="mask" id="applyMask">
+  <div class="dialog">
+    <header>
+      <span>处置指令预览</span>
+      <span class="muted" id="applySub" style="font-weight:400;font-size:12px"></span>
+      <span class="sp"></span>
+      <button type="button" class="x" id="applyClose">×</button>
+    </header>
+    <div class="body" id="applyBody"></div>
+    <footer>
+      <button class="btn ghost" id="applyCancel">取消</button>
+      <button class="btn" id="applyOk">确认提交</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtN = v => (v === null || v === undefined || v === "") ? "-"
+  : Number(v).toLocaleString("zh-CN", {maximumFractionDigits: 2});
+
+let ITEMS = [], CAMPS = [], TRANS = {}, TRANS_ERR = "";
+const SEL = new Set();
+let PREVIEW = null;
+const REQ = new Set(), PENDING = new Set();
+let TRANS_TIMER = null;
+let SORT = { key: "clicks", dir: "desc" };
+let SNAPSHOT = "";
+
+function statusOf(r) {
+  if (!r.page) return "none";
+  return Number(r.page) === 1 ? "p1" : "p2";
+}
+const EMPTY_PLAN = {
+  auto_neg_exact: 0, auto_neg_phrase: 0,
+  manual_match_ad: 0, manual_match_phrase: 0, manual_match_exact: 0,
+  manual_neg_exact: 0, manual_neg_phrase: 0, remark: "",
+};
+// 抓取时间只显示「月-日 时:分」，完整值放 title
+function shortTime(s) {
+  const m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : (s || "-");
+}
+function toast(msg) {
+  let t = $("tip");
+  if (!t) {
+    t = document.createElement("div");
+    t.id = "tip"; t.className = "tip";
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.classList.add("on");
+  clearTimeout(window.__tipTimer);
+  window.__tipTimer = setTimeout(() => t.classList.remove("on"), 1800);
+}
+function bindPlans() {
+  $("wrap").querySelectorAll("[data-plan]").forEach(el => {
+    el.onchange = () => {
+      const term = el.dataset.term, field = el.dataset.plan;
+      const value = el.type === "checkbox" ? (el.checked ? 1 : 0) : el.value;
+      savePlan(term, field, value, el);
+    };
+  });
+  $("wrap").querySelectorAll("[data-remark]").forEach(el => {
+    el.onchange = () => savePlan(el.dataset.term, "remark", el.value.trim(), el);
+    el.onkeydown = (e) => {
+      if (e.key === "Enter") { e.preventDefault(); el.blur(); }
+    };
+  });
+}
+async function savePlan(term, field, value, el) {
+  const campaignId = $("camp").value;
+  const item = ITEMS.find(x => x.term === term);
+  const old = item ? (item.plan || {})[field] : undefined;
+  if (item) { item.plan = item.plan || { ...EMPTY_PLAN }; item.plan[field] = value; }
+  el.disabled = true;
+  try {
+    const r = await fetch("/api/ads/term-plan", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ campaign_id: campaignId, term, field, value }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.message || d.detail || `HTTP ${r.status}`);
+    toast("已保存");
+  } catch (e) {
+    if (item) { item.plan[field] = old; }
+    toast("保存失败：" + String(e.message || e).slice(0, 60));
+    render();
+  } finally {
+    el.disabled = false;
+  }
+}
+function termZh(t) {
+  return TRANS[t] || (PENDING.has(t) ? "翻译中…" : (TRANS_ERR || "-"));
+}
+
+function sortRows(rows) {
+  const k = SORT.key, dir = SORT.dir === "asc" ? 1 : -1;
+  const val = (r) => {
+    if (k === "term") return String(r.term || "");
+    if (k === "page") return r.page == null ? 999 : Number(r.page);
+    if (k === "position") return r.position == null ? 9999 : Number(r.position);
+    if (k === "ad_index") return r.ad_index == null ? 9999 : Number(r.ad_index);
+    if (k === "zh") return String(termZh(r.term) || "");
+    return Number(r[k] || 0);
+  };
+  return rows.slice().sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (typeof x === "string") return x.localeCompare(y, "zh") * dir;
+    return (x - y) * dir;
+  });
+}
+
+function render() {
+  const q = $("q").value.trim().toLowerCase();
+  const st = $("st").value;
+  let rows = ITEMS.filter(r => {
+    if (st && statusOf(r) !== st) return false;
+    if (!q) return true;
+    return String(r.term || "").toLowerCase().includes(q)
+      || String(r.asin || "").toLowerCase().includes(q)
+      || String(termZh(r.term) || "").toLowerCase().includes(q);
+  });
+  rows = sortRows(rows);
+
+  const p1 = ITEMS.filter(r => statusOf(r) === "p1").length;
+  const p2 = ITEMS.filter(r => statusOf(r) === "p2").length;
+  const none = ITEMS.filter(r => statusOf(r) === "none").length;
+  const ads = ITEMS.filter(r => r.sponsored).length;
+  $("kpis").innerHTML = `
+    <div class="kpi">总词数<b>${ITEMS.length}</b></div>
+    <div class="kpi">首页出现<b>${p1}</b></div>
+    <div class="kpi">第 2 页<b>${p2}</b></div>
+    <div class="kpi">前 2 页未出现<b>${none}</b></div>
+    <div class="kpi">靠广告位<b>${ads}</b></div>`;
+
+  if (!rows.length) {
+    $("wrap").innerHTML = `<div class="empty">没有匹配的搜索词</div>`;
+    return;
+  }
+  const head = [
+    ["term", "搜索词"], ["zh", "中文翻译"], ["clicks", "点击"], ["orders", "下单量"],
+    ["cost", "花费"], ["ad_index", "广告位"], ["organic_position", "自然位"],
+    ["", "状态"], ["", "命中 ASIN"], ["", "抓取时间"],
+  ];
+  const baseThs = head.map(([k, label]) => {
+    if (!k) return `<th rowspan="3">${label}</th>`;
+    const cls = SORT.key === k ? ` class="sorted-${SORT.dir}"` : "";
+    return `<th data-sort="${k}" rowspan="3"${cls}>${label}</th>`;
+  }).join("");
+  const leaves = [["精准", 1], ["词组", 1], ["广泛", 0], ["词组", 0], ["精准", 0],
+                  ["精准", 1], ["词组", 1]]
+    .map(([t, neg]) => `<th${neg ? ' class="negcol"' : ""}>${t}</th>`).join("");
+  const ths = `<tr><th rowspan="3" class="selcol">
+      <input type="checkbox" id="selAll" title="全选当前列表"></th>${baseThs}
+      <th colspan="2" class="grp">自动</th><th colspan="5" class="grp">手动</th>
+      <th rowspan="3" class="remark-col">备注
+        <span style="display:block;font-weight:400;font-size:10.5px;color:#98a2b3">
+          失焦保存</span></th></tr>
+    <tr><th colspan="2" class="grp negcol">否定方式</th>
+      <th colspan="3" class="grp">匹配方式</th><th colspan="2" class="grp negcol">否定方式</th></tr>
+    <tr>${leaves}</tr>`;
+
+  const body = rows.map(r => {
+    const s = statusOf(r);
+    const stTag = s === "p1" ? `<span class="tag p1">首页</span>`
+      : s === "p2" ? `<span class="tag p2">第2页</span>`
+      : `<span class="tag none">未出现</span>`;
+    const href = `https://www.amazon.co.jp/s?k=${encodeURIComponent(r.term || "")}`;
+    const p = r.plan || {};
+    const chk = (field, on, title) => `<td class="plan-chk${
+      field.includes("_neg_") ? " negcol" : ""}">
+      <input type="checkbox" data-plan="${field}" data-term="${esc(r.term)}"
+        ${on ? "checked" : ""} title="${esc(title)}"></td>`;
+    return `<tr>
+      <td class="selcol"><input type="checkbox" data-sel="1" data-term="${esc(r.term)}"
+        ${SEL.has(r.term) ? "checked" : ""}></td>
+      <td title="${esc(r.term)}"><a class="term ell ell-term" href="${esc(href)}"
+        target="_blank" rel="noreferrer">${esc(r.term)}</a></td>
+      <td title="${esc(termZh(r.term))}"><span class="ell ell-zh">${esc(termZh(r.term))}</span></td>
+      <td class="num">${fmtN(r.clicks)}</td>
+      <td class="num">${fmtN(r.orders)}</td>
+      <td class="num">${r.cost ? "¥" + fmtN(r.cost) : "-"}</td>
+      <td title="${r.sponsored && r.ad_index
+        ? `第 ${r.page} 页 · 第 ${r.position} 位（广告第 ${r.ad_index} 个）` : "无广告位"}">${
+        r.sponsored && r.ad_index
+          ? `<span class="tag ad">${r.page === 1 ? "首页" : "第" + r.page + "页"} · 广告#${r.ad_index}</span>`
+          : "-"}</td>
+      <td title="${r.organic_position
+        ? `第 ${r.organic_page} 页 · 第 ${r.organic_position} 位（${r.organic_asin || ""}）`
+        : "无自然位"}">${r.organic_position
+          ? `<span class="tag org">${r.organic_page === 1 ? "首页" : "第" + r.organic_page + "页"} · 第${r.organic_position}位</span>`
+          : "-"}</td>
+      <td>${stTag}</td>
+      <td class="mono">${esc(r.asin || "-")}</td>
+      <td class="muted" title="${esc(r.fetched_at || "")}">
+        <span class="ell ell-time">${esc(shortTime(r.fetched_at))}</span></td>
+      ${chk("auto_neg_exact", p.auto_neg_exact, "自动·否定方式·精准")}
+      ${chk("auto_neg_phrase", p.auto_neg_phrase, "自动·否定方式·词组")}
+      ${chk("manual_match_ad", p.manual_match_ad, "手动·匹配方式·广泛")}
+      ${chk("manual_match_phrase", p.manual_match_phrase, "手动·匹配方式·词组")}
+      ${chk("manual_match_exact", p.manual_match_exact, "手动·匹配方式·精准")}
+      ${chk("manual_neg_exact", p.manual_neg_exact, "手动·否定方式·精准")}
+      ${chk("manual_neg_phrase", p.manual_neg_phrase, "手动·否定方式·词组")}
+      <td class="plan-chk remark-col"><input class="plan-remark" type="text" data-remark="1"
+        data-term="${esc(r.term)}" value="${esc(p.remark || "")}"
+        placeholder="备注" title="${esc(p.remark || "填写备注，失焦或回车保存")}"></td>
+    </tr>`;
+  }).join("");
+
+  $("wrap").innerHTML = `<table class="dt"><thead>${ths}</thead><tbody>${body}</tbody></table>`;
+  $("wrap").querySelectorAll("th[data-sort]").forEach(th => {
+    th.onclick = () => {
+      const k = th.dataset.sort;
+      SORT = (SORT.key === k && SORT.dir === "desc")
+        ? { key: k, dir: "asc" } : { key: k, dir: "desc" };
+      render();
+    };
+  });
+  bindPlans();
+  bindSelection(rows);
+  updateSelBar();
+}
+
+function bindSelection(rows) {
+  $("wrap").querySelectorAll("[data-sel]").forEach(el => {
+    el.onchange = () => {
+      if (el.checked) SEL.add(el.dataset.term);
+      else SEL.delete(el.dataset.term);
+      syncSelAll(rows);
+      updateSelBar();
+    };
+  });
+  syncSelAll(rows);
+}
+
+function syncSelAll(rows) {
+  const all = $("selAll");
+  if (!all) return;
+  const picked = rows.filter(r => SEL.has(r.term)).length;
+  all.checked = rows.length > 0 && picked === rows.length;
+  all.indeterminate = picked > 0 && picked < rows.length;
+  all.onchange = () => {
+    rows.forEach(r => all.checked ? SEL.add(r.term) : SEL.delete(r.term));
+    render();
+  };
+}
+
+function updateSelBar() {
+  const bar = $("selBar");
+  if (!bar) return;
+  if (!SEL.size) { bar.style.display = "none"; bar.innerHTML = ""; return; }
+  bar.style.display = "flex";
+  bar.innerHTML = `<b>已选 ${SEL.size} 个搜索词</b>
+    <span class="muted">按你标记的处置方式生成指令，确认后才写入赛狐</span>
+    <span class="sp"></span>
+    <button class="btn ghost" id="selClear">清空选择</button>
+    <button class="btn" id="selPreview">生成指令预览</button>`;
+  $("selClear").onclick = () => { SEL.clear(); render(); };
+  $("selPreview").onclick = openPreview;
+}
+
+async function openPreview() {
+  const terms = [...SEL];
+  if (!terms.length) return;
+  const mask = $("applyMask");
+  mask.classList.add("on");
+  $("applySub").textContent = "";
+  $("applyBody").innerHTML = `<div class="empty">正在读取两个活动的当前配置…</div>`;
+  $("applyOk").disabled = true;
+  $("applyOk").textContent = "确认提交";
+  try {
+    const r = await fetch("/api/ads/term-apply/preview", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ campaign_id: $("camp").value, terms }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) throw new Error(d.message || d.detail || `HTTP ${r.status}`);
+    PREVIEW = d;
+    renderPreview(d);
+  } catch (e) {
+    $("applyBody").innerHTML = `<div class="empty">预览失败：${esc(String(e.message || e))}</div>`;
+  }
+}
+
+function renderPreview(d) {
+  const c = d.counts || {};
+  const auto = (d.campaigns || {}).auto || {};
+  const manual = (d.campaigns || {}).manual || {};
+  $("applySub").textContent = `自动：${auto.name || "-"} · 手动：${manual.name || "未找到"}`;
+  const rows = (d.actions || []).map((a, i) => {
+    const isKwCreate = a.kind === "keyword" && a.change === "create";
+    const bidCell = isKwCreate
+      ? `<input class="bid-edit" type="number" min="0" step="0.01"
+           data-bidkey="${esc(a.term)}|${esc(a.match_type)}" value="${Number(a.bid).toFixed(2)}">
+         <div class="bid-hint">${
+           a.bid_range ? `建议 ${Number(a.bid).toFixed(2)}（${a.bid_range[0]}~${a.bid_range[1]}）`
+             : a.bid_source === "campaign_median" ? "参考：同活动词中位"
+             : a.bid_source === "default" ? "默认竞价" : "建议竞价"}</div>`
+      : "-";
+    const marks = (a.marks || []).join("、") || "未标记";
+    const before = (a.before || []).length
+      ? a.before.map(x => `${x.match_type || "-"} / ${x.bid || "-"}`).join("；")
+      : "无";
+    const range = a.bid_range ? `${a.bid_range[0]} ~ ${a.bid_range[1]}` : "-";
+    const item = ITEMS.find(x => x.term === a.term) || {};
+    const detail = `<tr class="detail-row" data-for="${i}" style="display:none">
+      <td colspan="8"><div class="detail-grid">
+        <span>搜索词</span><span class="mono">${esc(a.term)}</span>
+        <span>中文翻译</span><span>${esc(termZh(a.term))}</span>
+        <span>点击 / 下单量</span><span>${fmtN(item.clicks)} / ${fmtN(item.orders)}</span>
+        <span>花费</span><span>${item.cost ? "¥" + fmtN(item.cost) : "-"}</span>
+        <span>广告位</span><span>${item.sponsored && item.ad_index
+          ? `第 ${item.page} 页 · 第 ${item.position} 位（广告第 ${item.ad_index} 个）`
+          : "-"}</span>
+        <span>自然位</span><span>${item.organic_position
+          ? `第 ${item.organic_page} 页 · 第 ${item.organic_position} 位（${esc(item.organic_asin || "")}）`
+          : "-"}</span>
+        <span>命中 ASIN</span><span class="mono">${esc(item.asin || "-")}</span>
+        <span>抓取时间</span><span>${esc(item.fetched_at || "-")}</span>
+        <span>备注</span><span>${esc((item.plan || {}).remark || "-")}</span>
+        <span>处置标记</span><span>${esc(marks)}</span>
+        <span>当前配置</span><span>${esc(before)}</span>
+        <span>建议竞价区间</span><span>${esc(range)}</span>
+        <span>广告组</span><span>${esc(a.group_name || a.group_id || "-")}</span>
+        <span>活动</span><span>${esc(a.campaign_name || "-")}（${a.campaign_type}）</span>
+        <span>说明</span><span>${esc(a.message || "-")}</span>
+      </div></td></tr>`;
+    return `<tr>
+      <td>${a.campaign_type === "auto" ? "自动" : "手动"}</td>
+      <td>${a.kind === "negative" ? "否定" : "关键词"}</td>
+      <td>${esc(a.label || "-")}</td>
+      <td class="mono">${esc(a.term)}</td>
+      <td>${bidCell}</td>
+      <td><span class="chg ${a.change}">${
+        a.change === "create" ? "新增" : a.change === "skip" ? "跳过" : "错误"}</span></td>
+      <td class="wrap muted">${esc(a.message || "")}</td>
+      <td><button type="button" class="link-btn" data-detail="${i}">详情</button></td>
+    </tr>${detail}`;
+  }).join("");
+  $("applyBody").innerHTML = `
+    <div class="sum">
+      <span>新增 <b>${c.create || 0}</b></span>
+      <span>跳过 <b>${c.skip || 0}</b></span>
+      <span>无法处理 <b>${c.error || 0}</b></span>
+      <span>涉及搜索词 <b>${new Set((d.actions || []).map(a => a.term)).size}</b></span>
+    </div>
+    ${rows ? `<table class="act-tbl"><thead><tr>
+      <th>活动</th><th>类型</th><th>匹配</th><th>搜索词</th><th>竞价</th>
+      <th>指令</th><th>说明</th><th>详情</th>
+    </tr></thead><tbody>${rows}</tbody></table>`
+      : `<div class="empty">所选搜索词还没有处置标记（勾选右侧自动/手动列后再试）</div>`}`;
+  $("applyBody").querySelectorAll("[data-detail]").forEach(btn => {
+    btn.onclick = () => {
+      const row = $("applyBody").querySelector(`tr.detail-row[data-for="${btn.dataset.detail}"]`);
+      if (!row) return;
+      const open = row.style.display !== "none";
+      row.style.display = open ? "none" : "";
+      btn.textContent = open ? "详情" : "收起";
+    };
+  });
+  const okBtn = $("applyOk");
+  okBtn.disabled = !(c.create > 0);
+  okBtn.textContent = c.create > 0 ? `确认提交（${c.create} 项）` : "无新增项";
+}
+
+async function confirmApply() {
+  if (!PREVIEW) return;
+  const terms = [...SEL];
+  const overrides = {};
+  let bad = "";
+  document.querySelectorAll("#applyBody .bid-edit").forEach(inp => {
+    const v = parseFloat(inp.value);
+    if (!(v > 0)) { bad = bad || inp.dataset.bidkey; return; }
+    overrides[inp.dataset.bidkey] = v;
+  });
+  if (bad) { toast("竞价需大于 0：" + bad.split("|")[0]); return; }
+  const btn = $("applyOk");
+  btn.disabled = true;
+  btn.textContent = "提交中…";
+  try {
+    const r = await fetch("/api/ads/term-apply/execute", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ campaign_id: $("camp").value, terms,
+                             bid_overrides: overrides }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.message || d.detail || `HTTP ${r.status}`);
+    renderApplyResult(d);
+    SEL.clear();
+    await load();
+  } catch (e) {
+    $("applyBody").insertAdjacentHTML("afterbegin",
+      `<div class="empty" style="color:#b42318">提交失败：${esc(String(e.message || e))}</div>`);
+    btn.disabled = false;
+  }
+}
+
+function renderApplyResult(d) {
+  const s = d.summary || {};
+  const rows = (d.results || []).filter(x => x.result !== "skipped").map(x => {
+    const err = Array.isArray(x.error) ? x.error.join("；") : (x.error || "");
+    const bid = x.bid_final ? `竞价 ${x.bid_final}` : (x.bid ? `初始竞价 ${x.bid}` : "");
+    const msg = [err || x.message || "", bid, x.bid_error || ""].filter(Boolean).join(" · ");
+    return `<tr>
+      <td>${x.campaign_type === "auto" ? "自动" : "手动"}</td>
+      <td>${x.kind === "negative" ? "否定" : "关键词"}</td>
+      <td>${esc(x.label || "-")}</td>
+      <td class="mono">${esc(x.term)}</td>
+      <td><span class="chg ${x.result}">${
+        x.result === "done" ? "成功" : x.result === "failed" ? "失败" : "错误"}</span></td>
+      <td class="wrap muted">${esc(msg)}</td>
+    </tr>`;
+  }).join("");
+  $("applySub").textContent = `完成 ${s.done || 0} · 失败 ${s.failed || 0} · 跳过 ${s.skipped || 0}`;
+  $("applyBody").innerHTML = (rows ? `<table class="act-tbl"><thead><tr>
+      <th>活动</th><th>类型</th><th>匹配</th><th>搜索词</th><th>结果</th><th>说明</th>
+    </tr></thead><tbody>${rows}</tbody></table>` : `<div class="empty">没有需要执行的项目</div>`);
+  $("applyOk").disabled = true;
+  $("applyOk").textContent = "关闭";
+  $("applyOk").onclick = closeApply;
+}
+
+function closeApply() {
+  $("applyMask").classList.remove("on");
+  PREVIEW = null;
+  $("applyOk").onclick = confirmApply;
+}
+
+async function startRankFetch() {
+  const ref = $("campFetch").value.trim();
+  if (!ref) { toast("请输入活动名称或 ID"); return; }
+  const btn = $("btnFetch");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/ads/term-rank/fetch", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ campaign: ref, max_page: 2, limit: 80 }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) throw new Error(d.message || `HTTP ${r.status}`);
+    pollRankJob(d.job_id);
+  } catch (e) {
+    btn.disabled = false;
+    toast("启动失败：" + String(e.message || e));
+  }
+}
+
+async function pollRankJob(id) {
+  const bar = $("fetchBar");
+  bar.style.display = "flex";
+  const tick = async () => {
+    let d;
+    try {
+      d = await (await fetch("/api/ads/term-rank/job/" + id)).json();
+    } catch (e) {
+      bar.textContent = "读取进度失败，正在重试…";
+      setTimeout(tick, 3000);
+      return;
+    }
+    if (!d.ok) { bar.textContent = d.message || "任务不存在"; $("btnFetch").disabled = false; return; }
+    const camp = d.campaign ? `${d.campaign.name}（${d.campaign.campaign_id}）` : "";
+    if (d.status === "running") {
+      bar.innerHTML = `抓取中 · ${esc(camp)} · <b>${d.done}/${d.total}</b> 个词`
+        + ` · 当前：${esc(d.current || "-")} · 已有位置 ${d.found} 个 · ${d.elapsed}s`;
+      setTimeout(tick, 2000);
+      return;
+    }
+    $("btnFetch").disabled = false;
+    if (d.status === "done") {
+      const s = d.summary || {};
+      bar.innerHTML = `完成 · ${esc(camp)} · ${s.terms || 0} 个词，`
+        + `有广告/自然位 ${s.with_position || 0} 个（其中自然位 ${s.with_organic || 0} 个）`;
+      await loadCampaigns();
+      if (d.campaign) { $("camp").value = d.campaign.campaign_id; await load(); }
+    } else {
+      bar.innerHTML = `失败 · ${esc(d.error || "未知错误")}`;
+    }
+    setTimeout(() => { bar.style.display = "none"; }, 10000);
+  };
+  setTimeout(tick, 1200);
+}
+
+async function loadCampaigns() {
+  const d = await (await fetch("/api/ads/term-ranks")).json();
+  CAMPS = d.campaigns || [];
+  $("camp").innerHTML = CAMPS.map(c =>
+    `<option value="${esc(c.campaign_id)}">${esc(c.name || c.campaign_id)} · ${c.terms} 词</option>`
+  ).join("") || `<option value="">暂无排名快照</option>`;
+}
+
+async function load() {
+  const cid = $("camp").value;
+  $("wrap").innerHTML = `<div class="empty">加载中…</div>`;
+  const d = await (await fetch("/api/ads/term-ranks?campaign_id=" + encodeURIComponent(cid))).json();
+  ITEMS = (d.items || []).map(r => ({ ...r, plan: { ...EMPTY_PLAN, ...(r.plan || {}) } }));
+  SNAPSHOT = d.fetched_at || "";
+  const camp = CAMPS.find(c => String(c.campaign_id) === String(cid)) || {};
+  $("meta").textContent = `${ITEMS.length} 个词 · 快照 ${SNAPSHOT}`;
+  $("note").innerHTML = `数据来自亚马逊日本站搜索页实时抓取（每词最多 2 页），`
+    + `点击搜索词在新标签打开亚马逊搜索。`
+    + `右侧「自动/手动」列为本地处置标记，保存到本地库，不会自动写入赛狐。`
+    + `<span class="muted">单次快照会受时段/竞价影响；活动：${esc(camp.name || cid)}。</span>`;
+  render();
+  ensureTranslations(ITEMS.map(r => r.term));
+}
+
+async function ensureTranslations(terms) {
+  const list = [...new Set((terms || []).filter(Boolean))];
+  const missing = list.filter(t => !TRANS[t] && !REQ.has(t));
+  if (!missing.length) return;
+  missing.forEach(t => REQ.add(t));
+  try {
+    const r = await fetch("/api/translate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "search_term", sources: missing }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+    if (d.available === false) { TRANS_ERR = "翻译未配置"; render(); return; }
+    Object.assign(TRANS, d.translations || {});
+    (d.pending || []).forEach(t => PENDING.add(t));
+    render();
+    if (PENDING.size) pollTranslations();
+  } catch (e) {
+    TRANS_ERR = String(e.message || e).slice(0, 60);
+    render();
+  }
+}
+
+function pollTranslations() {
+  if (TRANS_TIMER) return;
+  TRANS_TIMER = setInterval(async () => {
+    const list = [...PENDING];
+    if (!list.length) { clearInterval(TRANS_TIMER); TRANS_TIMER = null; return; }
+    try {
+      const d = await (await fetch("/api/translate/status?kind=search_term&sources="
+        + encodeURIComponent(JSON.stringify(list)))).json();
+      Object.assign(TRANS, d.translations || {});
+      Object.keys(d.translations || {}).forEach(t => PENDING.delete(t));
+      render();
+      if (!PENDING.size) { clearInterval(TRANS_TIMER); TRANS_TIMER = null; }
+    } catch (e) { /* 继续轮询 */ }
+  }, 2000);
+}
+
+$("camp").onchange = () => { SEL.clear(); load(); };
+$("st").onchange = render;
+$("q").oninput = render;
+$("reload").onclick = load;
+$("btnFetch").onclick = startRankFetch;
+$("campFetch").onkeydown = (e) => { if (e.key === "Enter") startRankFetch(); };
+$("applyClose").onclick = closeApply;
+$("applyCancel").onclick = closeApply;
+$("applyOk").onclick = confirmApply;
+$("applyMask").onclick = (e) => { if (e.target.id === "applyMask") closeApply(); };
+
+(async () => {
+  await loadCampaigns();
+  if ($("camp").value) await load();
+})();
+</script>
+<script src="/static/nav.js"></script>
+</body>
+</html>
