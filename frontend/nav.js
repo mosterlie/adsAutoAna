@@ -11,6 +11,7 @@
     { key: "daily", label: "广告数据", href: "/static/daily-probe.html" },
     { key: "analysis", label: "活动分析", href: "/campaign-analysis" },
     { key: "rank", label: "搜索词排名", href: "/rank-monitor" },
+    { key: "asinscan", label: "ASIN 扫描", href: "/asin-scan" },
     { key: "agent", label: "智能体", href: "/agent" },
     { key: "system", label: "系统管理", action: "system" },
   ];
@@ -23,6 +24,7 @@
     if (path === "/search-ops") return "daily";
     if (path === "/campaign-analysis") return "analysis";
     if (path === "/rank-monitor") return "rank";
+    if (path === "/asin-scan") return "asinscan";
     if (path === "/static/api-docs.html") return "api";
 
     if (path === "/static/daily-probe.html") return "daily";

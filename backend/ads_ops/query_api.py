@@ -2,8 +2,12 @@
 """只读查询与工具清单 API。"""
 from __future__ import annotations
 
+import json
+import os
+import re
 from typing import Any, Dict, List, Optional
 
+import config
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -87,6 +91,142 @@ def term_apply_execute(req: TermApplyRequest):
     except Exception as exc:  # noqa: BLE001
         return JSONResponse(status_code=500, content={
             "ok": False, "message": f"{type(exc).__name__}: {str(exc)[:300]}"})
+
+
+_ASIN_SCAN_ALIAS = {"full": "asin_scan_pickle_net",
+                    "top3": "asin_scan_top3", "top10": "asin_scan_top10"}
+
+
+def _scan_path(key: str):
+    k = _ASIN_SCAN_ALIAS.get(key, key)
+    if not re.fullmatch(r"[A-Za-z0-9_\-]+", k or ""):
+        return None, k
+    return os.path.join(config.DATA_DIR, k + ".json"), k
+
+
+@router.get("/asin-scans")
+def asin_scan_list() -> Dict[str, Any]:
+    """可用的搜索数据源列表（含查询词、页码、商品数、时间）。"""
+    out = []
+    try:
+        names = sorted(os.listdir(config.DATA_DIR))
+    except Exception:  # noqa: BLE001
+        names = []
+    for fn in names:
+        if not (fn.startswith("asin_scan") and fn.endswith(".json")):
+            continue
+        path = os.path.join(config.DATA_DIR, fn)
+        item = {"key": fn[:-5], "query": "", "page": 1, "products": 0,
+                "scanned_at": "", "done": False, "size": os.path.getsize(path)}
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            item.update(query=d.get("query") or "", page=d.get("page") or 1,
+                        products=len(d.get("products") or []),
+                        scanned_at=d.get("finished_at") or d.get("scanned_at") or "",
+                        done=bool(d.get("done")))
+        except Exception:  # noqa: BLE001
+            pass
+        out.append(item)
+    out.sort(key=lambda x: x.get("scanned_at") or "", reverse=True)
+    return {"ok": True, "datasets": out}
+
+
+@router.get("/asin-scan")
+def asin_scan_result(dataset: str = "full") -> Dict[str, Any]:
+    """搜索结果 ASIN 扫描结果（商品 + 全部兄弟 ASIN）。"""
+    path, key = _scan_path(dataset)
+    if not path or not os.path.exists(path):
+        return JSONResponse(status_code=404, content={
+            "ok": False, "message": f"数据源不存在：{dataset}"})
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(status_code=500, content={
+            "ok": False, "message": f"读取结果失败：{exc}"})
+
+
+@router.delete("/asin-scan")
+def asin_scan_delete(dataset: str) -> Dict[str, Any]:
+    """删除一个搜索数据源文件。"""
+    path, key = _scan_path(dataset)
+    if not path or not os.path.exists(path):
+        return JSONResponse(status_code=404, content={"ok": False, "message": "数据源不存在"})
+    try:
+        os.remove(path)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse(status_code=500, content={"ok": False, "message": f"删除失败：{exc}"})
+    return {"ok": True, "deleted": key}
+
+
+@router.get("/asin-group")
+def asin_group(asin: str) -> Dict[str, Any]:
+    """按 ASIN 查在线产品里的父体及其全部子 ASIN。"""
+    asin = str(asin or "").strip().upper()
+    if len(asin) != 10:
+        return JSONResponse(status_code=400, content={"ok": False, "message": "请输入 10 位 ASIN"})
+    from backend import ads_store
+    conn = ads_store.get_conn()
+    try:
+        row = conn.execute(
+            "SELECT asin, sku, title, main_image, parent_asin, raw_json, online_status "
+            "FROM online_products WHERE asin=?", (asin,)).fetchone()
+        if not row:
+            return JSONResponse(status_code=404,
+                                content={"ok": False, "message": f"在线产品中没有 {asin}"})
+        parent = (row["parent_asin"] or row["asin"]).upper()
+        members = conn.execute(
+            "SELECT asin, sku, title, main_image, parent_asin, raw_json, online_status "
+            "FROM online_products WHERE parent_asin=? OR asin=? ORDER BY asin",
+            (parent, parent)).fetchall()
+        if not members:
+            members = [row]
+    finally:
+        conn.close()
+
+    def raw_of(r):
+        try:
+            return json.loads(r["raw_json"] or "{}")
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def price_of(raw):
+        for k in ("listingPrice", "standardPrice", "landedPrice"):
+            v = raw.get(k)
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                continue
+            if f > 0:
+                return f"¥{f:,.0f}"
+        return ""
+
+    def dims_of(r, raw):
+        vs = raw.get("variationStrMap") or {}
+        if isinstance(vs, dict) and vs:
+            vals = [str(v).strip() for v in vs.values() if str(v or "").strip()]
+            if vals:
+                return " / ".join(vals)
+        sku = str(r["sku"] or "")
+        return sku.split("-", 1)[1] if "-" in sku else ""
+
+    items = []
+    for r in members:
+        raw = raw_of(r)
+        items.append({
+            "asin": r["asin"], "sku": r["sku"] or "",
+            "dims": dims_of(r, raw),
+            "title": r["title"] or "", "price": price_of(raw),
+            "image": raw.get("mainBigImage") or r["main_image"] or "",
+            "parent": parent, "brand": raw.get("amazonBrand") or "",
+            "status": r["online_status"] or "",
+            "is_main": r["asin"] == asin,
+        })
+    items.sort(key=lambda x: (x["asin"] != asin, x["asin"]))
+    main = next((x for x in items if x["is_main"]), items[0])
+    return {"ok": True, "asin": asin, "parent": parent, "brand": main["brand"],
+            "items": items, "count": len(items)}
 
 
 class RankFetchRequest(BaseModel):

@@ -105,6 +105,12 @@ def rank_monitor_page():
     return FileResponse(os.path.join(FRONTEND_DIR, "rank-monitor.html"))
 
 
+@app.get("/asin-scan")
+def asin_scan_page():
+    """搜索结果 ASIN 扫描结果展示。"""
+    return FileResponse(os.path.join(FRONTEND_DIR, "asin-scan.html"))
+
+
 @app.get("/campaign-groups")
 def campaign_groups_page():
     """赛狐实时活动与广告组总览。"""

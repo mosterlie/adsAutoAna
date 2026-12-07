@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASIN 扫描 - XI狐ERP</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+body{background:var(--bg)}
+.wrap{max-width:1680px;margin:0 auto;padding:0 12px 40px}
+.panel{background:#fff;border:1px solid var(--bd);border-radius:4px;margin-top:10px;padding:12px;
+  position:sticky;top:0;z-index:30;box-shadow:0 2px 8px rgba(15,23,42,.05)}
+.row{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.fld{display:flex;flex-direction:row;align-items:center;gap:6px}
+.fld label{font-size:12px;color:var(--muted);white-space:nowrap}
+.fld input,.fld select{height:30px;border:1px solid var(--bd-d);border-radius:4px;padding:0 8px;font-size:13px;background:#fff}
+.fld input[type=text]{width:340px}
+.fld select{min-width:150px}
+.btn{height:30px;padding:0 14px;border-radius:4px;border:1px solid var(--blue);
+  background:var(--blue);color:#fff;font-size:13px;cursor:pointer}
+.btn.ghost{background:#fff;color:var(--blue)}
+.kpis{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.kpi{border:1px solid var(--bd);background:#fcfdff;border-radius:4px;padding:6px 12px;font-size:12px;color:var(--muted)}
+.kpi b{font-size:15px;color:var(--txt);margin-left:4px}
+.meta{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--muted);margin-top:8px;flex-wrap:wrap}
+.tag{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;line-height:18px}
+.tag.ad{color:#b54708;background:#fff3e0;border:1px solid #ffd8a8}
+.tag.ok{color:#067647;background:#ecfdf3;border:1px solid #abefc6}
+.tag.none{color:#fff;background:#0369a1;border:1px solid #0369a1;font-weight:600}
+.tag.run{color:#1d4ed8;background:#eef4ff;border:1px solid #c7d9ff}
+.a{font-family:ui-monospace,Menlo,Consolas,monospace;color:#146eb4;text-decoration:none}
+.a:hover{text-decoration:underline}
+#cards{overflow-anchor:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(620px,1fr));gap:12px;margin-top:12px}
+.card{border:1px solid var(--bd);border-radius:8px;background:#fff;overflow:hidden}
+.card-hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 10px;background:#fafbfc;border-bottom:1px solid #eef1f5}
+.card-hd .pos{font-weight:700;color:#667085;font-size:12px}
+.card-hd .brand{font-weight:600;font-size:12.5px}
+.card-hd .hd-img{width:26px;height:26px;object-fit:contain;border:1px solid #eef1f5;border-radius:4px;background:#fff;cursor:zoom-in}
+.card-hd .price{color:#b12704;font-weight:700}
+.card-hd .hd-marks{margin-left:auto;display:flex;gap:4px}
+.card-hd .sub{color:#667085;font-size:11.5px}
+.card-bd{padding:6px 12px 10px}
+table.mini{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px}
+table.mini th{color:#667085;font-weight:600;background:#f7f9fc;border-bottom:1px solid #eaeef4;
+  padding:3px 6px;text-align:left;white-space:nowrap}
+table.mini td{border-bottom:1px dashed #eef1f5;padding:5px 6px;display:table-cell;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#344054}
+table.mini tr:last-child td{border-bottom:0}
+table.mini .a{font-size:11px}
+table.mini tr.me td{background:#e8f0ff}
+table.mini .price{color:#b12704;font-weight:600;text-align:right}
+table.mini td.mark{padding:3px 4px;white-space:nowrap}
+.mbtn{height:20px;padding:0 6px;border:1px solid #cfd6df;background:#fff;border-radius:3px;
+  font-size:11px;cursor:pointer;color:#667085}
+.mbtn+.mbtn{margin-left:4px}
+.mbtn.ad{background:#ecfdf3;border-color:#a6f4c5;color:#067647}
+.mbtn.neg{background:#fef3f2;border-color:#fecdca;color:#b42318}
+.mbtn.ad.on{background:#067647;border-color:#067647;color:#fff;font-weight:600}
+.mbtn.neg.on{background:#d92d20;border-color:#d92d20;color:#fff;font-weight:600}
+.hd-marks:has(.mbtn.on) .mbtn:not(.on){display:none}
+table.mini td.thumb{padding:3px 4px}
+table.mini .thumb img{width:34px;height:34px;object-fit:contain;border:1px solid #eef1f5;border-radius:3px;background:#fff;display:block;cursor:zoom-in}
+table.mini .thumb .no-img{width:34px;height:34px;border:1px dashed #e4e7ec;border-radius:3px;background:#fafbfc}
+.lightbox{position:fixed;inset:0;background:rgba(15,23,42,.75);display:none;align-items:center;justify-content:center;z-index:9999;padding:24px}
+.lightbox.on{display:flex}
+.lightbox img{max-width:92vw;max-height:84vh;border-radius:6px;background:#fff;box-shadow:0 12px 44px rgba(0,0,0,.5)}
+.lightbox .close{position:absolute;top:12px;right:18px;border:0;background:none;color:#fff;font-size:28px;line-height:1;cursor:pointer}
+.lightbox .cap{position:absolute;bottom:14px;left:0;right:0;text-align:center;color:#e5e7eb;font-size:12px}
+.empty{color:var(--muted);font-size:13px;padding:30px;text-align:center}
+.marks-box{display:none;margin-top:8px;padding-top:8px;border-top:1px dashed #eef1f5;max-height:190px;overflow:auto}
+.marks-box.on{display:block}
+.mk-row{display:flex;align-items:center;gap:8px;margin:4px 0 2px;font-size:12px}
+.mk-list{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.mk-chip{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:#1d4ed8;
+  background:#eef4ff;border:1px solid #c7d9ff;border-radius:3px;padding:1px 6px;text-decoration:none}
+.mk-chip.neg{color:#b42318;background:#fef3f2;border-color:#fecdca}
+.btn.mini2{height:22px;padding:0 8px;font-size:11px}
+#groupBox{margin-top:12px}
+.gscroll{overflow:auto;max-height:221px;border:1px solid #eef1f5;border-radius:6px}
+table.gmini{width:100%;min-width:900px;table-layout:fixed;border-collapse:collapse;font-size:12px;background:#fff}
+table.gmini th{color:#667085;font-weight:600;background:#f7f9fc;border-bottom:1px solid #eaeef4;
+  padding:6px 8px;text-align:left;white-space:nowrap;position:sticky;top:0;z-index:1}
+table.gmini td{border-bottom:1px dashed #eef1f5;padding:6px 8px;display:table-cell;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#344054}
+table.gmini tr:last-child td{border-bottom:0}
+table.gmini tr.me td{background:#e8f0ff}
+table.gmini td.asin{display:flex;align-items:center;gap:6px}
+table.gmini td.asin img{width:28px;height:28px;object-fit:contain;border:1px solid #eef1f5;border-radius:3px;background:#fff;cursor:zoom-in;flex:0 0 auto}
+table.gmini .a{font-size:11px}
+table.gmini .price{color:#b12704;font-weight:600;text-align:right}
+</style>
+</head>
+<body>
+<header class="topbar topbar-slim">
+  <div class="logo"><span class="logo-mark">狐</span><span class="logo-text">XI狐ERP</span></div>
+  <div class="seg seg-top"><button class="seg-btn" onclick="location.href='/'">广告活动</button></div>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <div class="row">
+      <div class="fld"><label>数据源</label>
+        <select id="ds" style="min-width:420px;max-width:640px"></select>
+      </div>
+      <button class="btn ghost" id="dsDel">删除</button>
+      <div class="fld"><label>类型</label>
+        <select id="type" style="min-width:110px">
+          <option value="">全部</option>
+          <option value="ad">仅广告</option>
+          <option value="organic">仅自然</option>
+        </select>
+      </div>
+      <div class="fld" style="flex:1;min-width:240px"><label>ASIN 查询（在线产品父体）</label>
+        <input type="text" id="asinQ" style="width:100%" placeholder="输入 ASIN，查父体及全部子 ASIN">
+      </div>
+      <button class="btn" id="asinGo">查询</button>
+      <button class="btn ghost" id="marksBtn">标记汇总</button>
+    </div>
+    <div id="marksBox" class="marks-box"></div>
+    <div id="groupBox" style="display:none"></div>
+  </div>
+  <div id="cards"><div class="empty">加载中…</div></div>
+</div>
+
+<div class="lightbox" id="lb">
+  <button class="close" id="lbClose" title="关闭">×</button>
+  <img id="lbImg" alt="">
+  <div class="cap" id="lbCap"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
+  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = (s) => {
+  const m = String(s || "").match(/([0-9][0-9,]*(?:\.[0-9]+)?)/);
+  return m ? parseFloat(m[1].replace(/,/g, "")) : 0;
+};
+
+let DATA = null;
+let GROUP = null;
+const MARKS = (() => {
+  try { return JSON.parse(localStorage.getItem("asinMarks") || "{}") || {}; }
+  catch (e) { return {}; }
+})();
+function saveMarks() {
+  try { localStorage.setItem("asinMarks", JSON.stringify(MARKS)); } catch (e) { /* ignore */ }
+}
+
+function markLists() {
+  const ad = [], neg = [];
+  Object.keys(MARKS).forEach((a) => (MARKS[a] === "投放" ? ad : neg).push(a));
+  return { ad: ad.sort(), neg: neg.sort() };
+}
+
+function updateMarkBtn() {
+  const { ad, neg } = markLists();
+  $("marksBtn").textContent = `标记汇总（投放 ${ad.length} / 否定 ${neg.length}）`;
+}
+
+function renderMarks() {
+  const { ad, neg } = markLists();
+  const chip = (a, negStyle) =>
+    `<a class="mk-chip${negStyle ? " neg" : ""}" href="https://www.amazon.co.jp/dp/${esc(a)}"
+       target="_blank" rel="noreferrer">${esc(a)}</a>`;
+  $("marksBox").innerHTML = `
+    <div class="mk-row"><b>投放</b><span class="muted">${ad.length} 个（已去重）</span>
+      <button class="btn ghost mini2" data-copy="投放">复制</button></div>
+    <div class="mk-list">${ad.map((a) => chip(a, false)).join("") || '<span class="muted">暂无</span>'}</div>
+    <div class="mk-row"><b>否定</b><span class="muted">${neg.length} 个（已去重）</span>
+      <button class="btn ghost mini2" data-copy="否定">复制</button></div>
+    <div class="mk-list">${neg.map((a) => chip(a, true)).join("") || '<span class="muted">暂无</span>'}</div>`;
+}
+const DIMZH = {};
+const DIM_PEND = new Set();
+let dimTimer = null;
+
+/* ---------- 规格翻译 ---------- */
+async function ensureDimTranslations(dims) {
+  const uniq = [...new Set((dims || []).filter((d) => d && !DIMZH[d] && !DIM_PEND.has(d)))];
+  if (!uniq.length) return;
+  uniq.forEach((d) => DIM_PEND.add(d));
+  try {
+    const r = await fetch("/api/translate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "variation_attr_zh", sources: uniq }),
+    });
+    const d = await r.json();
+    if (r.ok && d.translations) Object.assign(DIMZH, d.translations);
+    (d.pending || []).forEach((x) => DIM_PEND.add(x));
+    Object.keys(d.translations || {}).forEach((x) => DIM_PEND.delete(x));
+    render();
+    if (DIM_PEND.size) pollDims();
+  } catch (e) {
+    DIM_PEND.clear();
+  }
+}
+
+function pollDims() {
+  if (dimTimer) return;
+  dimTimer = setInterval(async () => {
+    const list = [...DIM_PEND];
+    if (!list.length) { clearInterval(dimTimer); dimTimer = null; return; }
+    try {
+      const d = await (await fetch("/api/translate/status?kind=variation_attr_zh&sources="
+        + encodeURIComponent(JSON.stringify(list)))).json();
+      Object.assign(DIMZH, d.translations || {});
+      Object.keys(d.translations || {}).forEach((x) => DIM_PEND.delete(x));
+      render();
+      if (!DIM_PEND.size) { clearInterval(dimTimer); dimTimer = null; }
+    } catch (e) { /* 继续 */ }
+  }, 2500);
+}
+
+/* ---------- 数据 ---------- */
+async function load() {
+  GROUP = null;
+  if (!$("ds").value) return;
+  $("groupBox").style.display = "none";
+  $("groupBox").innerHTML = "";
+  $("cards").innerHTML = '<div class="empty">加载中…</div>';
+  const r = await fetch("/api/ads/asin-scan?dataset=" + encodeURIComponent($("ds").value));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.products) {
+    $("cards").innerHTML = `<div class="empty">${esc(d.message || "暂无数据")}</div>`;
+    return;
+  }
+  DATA = d;
+  render();
+  ensureDimTranslations(allDims(d.products));
+}
+
+function allDims(products) {
+  const out = [];
+  (products || []).forEach((p) => (p.siblings || []).forEach((s) => {
+    if (s.dims) out.push(s.dims);
+  }));
+  return out;
+}
+
+/* ---------- 卡片 ---------- */
+function sibRow(s, isMain) {
+  const zh = s.dims ? (DIMZH[s.dims] || (DIM_PEND.has(s.dims) ? "…" : "-")) : "-";
+  return `<tr class="${isMain ? "me" : ""}">
+    <td class="thumb">${s.image
+      ? `<a href="#" data-img="${esc(s.image)}" data-cap="${esc(s.asin)} · ${esc(s.dims || "")}"><img src="${esc(s.image)}" loading="lazy" referrerpolicy="no-referrer" alt=""></a>`
+      : '<span class="no-img"></span>'}</td>
+    <td title="${esc(s.asin)}"><a class="a" href="https://www.amazon.co.jp/dp/${esc(s.asin)}" target="_blank" rel="noreferrer">${esc(s.asin)}</a></td>
+    <td title="${esc(s.dims || "")}">${esc(s.dims || "-")}</td>
+    <td title="${esc(zh)}">${esc(zh)}</td>
+    <td title="${esc(s.title)}">${esc(s.title || "-")}</td>
+    <td class="price">${esc(s.price || "-")}</td>
+  </tr>`;
+}
+
+function table(list, mainAsin) {
+  const rows = list.map((s) => sibRow(s, s.asin === mainAsin)).join("") ||
+    '<tr><td colspan="6">无 ASIN</td></tr>';
+  // 按内容长度自适应：规格/规格中文尽量窄，价格保证完整，剩余给名称
+  const maxLen = (arr) => arr.reduce((m, x) => Math.max(m, String(x || "").length), 0);
+  const dimsLen = maxLen(list.map((x) => x.dims));
+  const zhLen = maxLen(list.map((x) => DIMZH[x.dims] || ""));
+  const priceLen = maxLen(list.map((x) => x.price));
+  const dimsW = Math.min(130, Math.max(54, Math.round(dimsLen * 6.6 + 14)));
+  const zhW = Math.min(155, Math.max(54, Math.round(zhLen * 11.5 + 14)));
+  const priceW = Math.max(58, Math.round(priceLen * 7.4 + 16));
+  return `<table class="mini">
+    <colgroup>
+      <col style="width:46px"><col style="width:48px">
+      <col style="width:${dimsW}px"><col style="width:${zhW}px">
+      <col><col style="width:${priceW}px">
+    </colgroup>
+    <thead><tr><th>图片</th><th>ASIN</th><th>规格</th><th>规格中文</th><th>名称</th><th style="text-align:right">价格</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+}
+
+function sortByPrice(list, mainAsin) {
+  // 卡片内按价格从低到高；无价格的排最后；同价按规格
+  return list.slice().sort((a, b) => {
+    const pa = num(a.price) || 1e12, pb = num(b.price) || 1e12;
+    if (pa !== pb) return pa - pb;
+    return String(a.dims || "").localeCompare(String(b.dims || ""), "zh");
+  });
+}
+
+function card(p) {
+  return `<div class="card">
+    <div class="card-hd">
+      <span class="pos">#${p.position}</span>
+      ${p.image ? `<a href="#" data-img="${esc(p.image)}" data-cap="${esc(p.brand || "")} ${esc(p.asin)}"><img class="hd-img" src="${esc(p.image)}" loading="lazy" referrerpolicy="no-referrer" alt=""></a>` : ""}
+      ${p.sponsored ? '<span class="tag ad">广告</span>' : '<span class="tag none">自然</span>'}
+      <span class="brand">${esc(p.brand || "-")}</span>
+      <a class="a" href="https://www.amazon.co.jp/dp/${esc(p.asin)}" target="_blank" rel="noreferrer">${esc(p.asin)}</a>
+      <span class="price">${esc(p.price || "-")}</span>
+      <span class="sub">★${esc(p.rating || "-")} · ${(p.siblings || []).length} 个 ASIN</span>
+      <span class="hd-marks">
+        <button class="mbtn ad${MARKS[p.asin] === "投放" ? " on" : ""}"
+          data-mark="${esc(p.asin)}" data-type="投放">投放</button>
+        <button class="mbtn neg${MARKS[p.asin] === "否定" ? " on" : ""}"
+          data-mark="${esc(p.asin)}" data-type="否定">否定</button>
+      </span>
+    </div>
+    <div class="card-bd">${table(sortByPrice(p.siblings || [], p.asin), p.asin)}</div>
+  </div>`;
+}
+
+function render() {
+  if (!DATA) return;
+  const rank = (p) => {
+    const s = String(p.position || "");
+    const n = parseInt((s.match(/\d+/) || ["9999"])[0], 10);
+    return (s.indexOf("顶部") >= 0 ? -1000 : 0) + n;
+  };
+  const type = $("type") ? $("type").value : "";
+  let ps = (DATA.products || []).slice();
+  if (type === "ad") ps = ps.filter((p) => p.sponsored);
+  if (type === "organic") ps = ps.filter((p) => !p.sponsored);
+  ps.sort((a, b) =>
+    (Number(a.page) || 1) - (Number(b.page) || 1) || rank(a) - rank(b));
+  $("cards").innerHTML = ps.length
+    ? `<div class="cards">${ps.map(card).join("")}</div>`
+    : '<div class="empty">没有数据</div>';
+  if (GROUP) renderGroup();
+}
+
+/* ---------- ASIN 查询（在线产品父体） ---------- */
+async function queryGroup() {
+  const asin = ($("asinQ").value || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{10}$/.test(asin)) { alert("请输入 10 位 ASIN"); return; }
+  const r = await fetch("/api/ads/asin-group?asin=" + encodeURIComponent(asin));
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.ok) { alert(d.message || "查询失败"); return; }
+  GROUP = d;
+  renderGroup();
+  window.scrollTo(0, 0);
+  ensureDimTranslations(d.items.map((x) => x.dims).filter(Boolean));
+}
+
+function gRow(s, isMain) {
+  const zh = s.dims ? (DIMZH[s.dims] || (DIM_PEND.has(s.dims) ? "…" : "-")) : "-";
+  return `<tr class="${isMain ? "me" : ""}">
+    <td class="asin">
+      ${s.image ? `<a href="#" data-img="${esc(s.image)}" data-cap="${esc(s.asin)} · ${esc(s.dims || "")}"><img src="${esc(s.image)}" loading="lazy" referrerpolicy="no-referrer" alt=""></a>` : ""}
+      <a class="a" href="https://www.amazon.co.jp/dp/${esc(s.asin)}" target="_blank" rel="noreferrer">${esc(s.asin)}</a>
+    </td>
+    <td title="${esc(s.dims || "")}">${esc(s.dims || "-")}</td>
+    <td title="${esc(zh)}">${esc(zh)}</td>
+    <td title="${esc(s.title)}">${esc(s.title || "-")}</td>
+    <td class="price">${esc(s.price || "-")}</td>
+  </tr>`;
+}
+
+function renderGroup() {
+  if (!GROUP) return;
+  const main = GROUP.items.find((x) => x.is_main) || GROUP.items[0];
+  const list = sortByPrice(GROUP.items, main.asin);
+  const rows = list.map((s) => gRow(s, s.asin === main.asin)).join("");
+  const box = $("groupBox");
+  box.style.display = "";
+  box.innerHTML = `<div style="margin-top:8px">
+    <div class="row" style="align-items:center">
+      <span class="brand" style="font-weight:600">${esc(GROUP.brand || "-")}</span>
+      <span class="muted">父体 ${esc(GROUP.parent)} · ${GROUP.count} 个 ASIN</span>
+      <span class="muted" style="margin-left:auto">查询：${esc(GROUP.asin)}</span>
+    </div>
+    <div class="gscroll" style="margin-top:8px">
+      <table class="gmini">
+        <colgroup>
+          <col style="width:22%"><col style="width:20%"><col style="width:20%"><col style="width:28%"><col style="width:10%">
+        </colgroup>
+        <thead><tr><th>ASIN</th><th>规格</th><th>规格中文</th><th>名称</th><th style="text-align:right">价格</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5">无子 ASIN</td></tr>'}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+/* ---------- 图片弹框 ---------- */
+function openLb(url, cap) {
+  if (!url) return;
+  $("lbImg").src = url;
+  $("lbCap").textContent = cap || "";
+  $("lb").classList.add("on");
+}
+function closeLb() {
+  $("lb").classList.remove("on");
+  $("lbImg").src = "";
+}
+
+$("cards").addEventListener("click", (e) => {
+  const mk = e.target.closest("[data-mark]");
+  if (mk) {
+    const asin = mk.dataset.mark, type = mk.dataset.type;
+    if (MARKS[asin] === type) delete MARKS[asin]; else MARKS[asin] = type;
+    saveMarks();
+    updateMarkBtn();
+    if ($("marksBox").classList.contains("on")) renderMarks();
+    const box = mk.closest(".card-hd") || mk.parentElement;
+    box.querySelectorAll("[data-mark]").forEach((b) => {
+      const on = MARKS[asin] === b.dataset.type;
+      b.classList.toggle("on", on);
+    });
+    return;
+  }
+  const el = e.target.closest("[data-img]");
+  if (!el) return;
+  e.preventDefault();
+  openLb(el.dataset.img, el.dataset.cap);
+});
+$("lb").addEventListener("click", (e) => {
+  if (e.target.id === "lb" || e.target.id === "lbClose") closeLb();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLb(); });
+
+async function loadDatasets() {
+  const r = await fetch("/api/ads/asin-scans");
+  const d = await r.json().catch(() => ({}));
+  const list = d.datasets || [];
+  const cur = localStorage.getItem("asinScanDataset") || "";
+  if (!list.length) {
+    $("ds").innerHTML = '<option value="">暂无数据源</option>';
+    $("cards").innerHTML = '<div class="empty">还没有扫描数据源</div>';
+    return false;
+  }
+  $("ds").innerHTML = list.map((x) => {
+    const time = x.scanned_at ? ` · ${x.scanned_at.slice(5, 16)}` : "";
+    const label = `${x.query || x.key} · 第 ${x.page} 页 · ${x.products} 个商品${time}`;
+    return `<option value="${esc(x.key)}">${esc(label)}</option>`;
+  }).join("");
+  if (cur && list.some((x) => x.key === cur)) $("ds").value = cur;
+  localStorage.setItem("asinScanDataset", $("ds").value);
+  return true;
+}
+
+$("marksBtn").onclick = () => {
+  const box = $("marksBox");
+  const on = box.classList.toggle("on");
+  if (on) renderMarks();
+};
+
+$("marksBox").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-copy]");
+  if (!b) return;
+  const { ad, neg } = markLists();
+  const list = b.dataset.copy === "投放" ? ad : neg;
+  const old = b.textContent;
+  const text = list.join("\n");
+  const done = () => { b.textContent = `已复制 ${list.length}`; setTimeout(() => { b.textContent = old; }, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, done);
+  else { b.textContent = "复制失败"; setTimeout(() => { b.textContent = old; }, 1200); }
+});
+
+$("type").onchange = () => { if (DATA) render(); };
+
+$("ds").onchange = () => {
+  localStorage.setItem("asinScanDataset", $("ds").value);
+  load();
+};
+
+$("dsDel").onclick = async () => {
+  const key = $("ds").value;
+  if (!key) return;
+  const label = $("ds").selectedOptions[0] ? $("ds").selectedOptions[0].textContent : key;
+  if (!confirm(`删除数据源？\n${label}`)) return;
+  const r = await fetch("/api/ads/asin-scan?dataset=" + encodeURIComponent(key), { method: "DELETE" });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.ok) { alert(d.message || "删除失败"); return; }
+  const kept = await loadDatasets();
+  if (kept) load();
+};
+$("asinGo").onclick = queryGroup;
+$("asinQ").addEventListener("keydown", (e) => { if (e.key === "Enter") queryGroup(); });
+
+updateMarkBtn();
+loadDatasets().then((ok) => { if (ok) load(); });
+</script>
+<script src="/static/nav.js"></script>
+</body>
+</html>
