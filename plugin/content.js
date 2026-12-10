@@ -16,7 +16,7 @@
 
   var htmlCache = {};    // asin -> html（内存，单次页面生命周期）
 
-  var target = { asin: "", title: "", list: [], prices: {}, loading: false,
+  var target = { asin: "", title: "", category: "", list: [], prices: {}, loading: false,
                  error: "", host: null, shadow: null };
 
   /* ---------------- 基础 ---------------- */
@@ -59,6 +59,41 @@
       var v = obj[k];
       add(map, k, Array.isArray(v) ? v : []);
     });
+  }
+
+  function cleanCat(arr) {
+    var out = [];
+    arr.forEach(function (x) {
+      var t = String(x || "").replace(/\s+/g, " ").trim();
+      if (!t || t === "›" || t === ">") return;
+      if (out[out.length - 1] !== t) out.push(t);   // 去掉相邻重复（a 与 span 同名）
+    });
+    return out.join(" › ");
+  }
+
+  function categoryFromDom() {
+    var box = document.querySelector("#wayfinding-breadcrumbs_feature_div");
+    if (!box) return "";
+    var links = box.querySelectorAll("ul li a");
+    if (!links.length) links = box.querySelectorAll("ul li span.a-list-item");
+    var parts = [];
+    for (var i = 0; i < links.length; i++) parts.push(links[i].textContent || "");
+    var text = cleanCat(parts);
+    if (text) return text;
+    var raw = (box.innerText || "").replace(/\s+/g, " ").trim();
+    return raw.replace(/\s*[›>]\s*/g, " › ").replace(/^›\s*|\s*›$/g, "");
+  }
+
+  function categoryFromHtml(html) {
+    var m = html.match(/id="wayfinding-breadcrumbs_feature_div"[\s\S]{0,4000}?<\/div>/);
+    if (!m) return "";
+    var seg = m[0];
+    var parts = [];
+    var re = /<a[^>]*>([\s\S]*?)<\/a>/g, mm;
+    while ((mm = re.exec(seg))) parts.push(mm[1]);
+    var text = cleanCat(parts.map(function (x) { return x.replace(/<[^>]+>/g, ""); }));
+    if (text) return text;
+    return cleanCat([seg.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")]);
   }
 
   function variantsFromHtml(html) {
@@ -122,7 +157,7 @@
     add(map, cur, []);
     var list = [];
     map.forEach(function (dims, asin) { list.push({ asin: asin, dims: dimsText(dims) }); });
-    return { current: cur, count: list.length, list: list };
+    return { current: cur, count: list.length, list: list, category: categoryFromDom() };
   }
 
   /* ---------------- 价格 ---------------- */
@@ -289,15 +324,40 @@
     return e;
   }
 
+  function clampHost() {
+    if (!host) return;
+    var r = host.getBoundingClientRect();
+    if (!r.width) return;
+    var left = r.left, top = r.top;
+    if (r.right > window.innerWidth - 8) left = Math.max(4, window.innerWidth - r.width - 8);
+    if (r.bottom > window.innerHeight - 8) top = Math.max(4, window.innerHeight - r.height - 8);
+    if (left !== r.left || top !== r.top) {
+      host.style.left = Math.max(4, left) + "px";
+      host.style.top = Math.max(4, top) + "px";
+      host.style.right = "auto";
+      host.style.bottom = "auto";
+      try {
+        localStorage.setItem("amzAsinPanelPos2", JSON.stringify({
+          left: parseInt(host.style.left, 10), top: parseInt(host.style.top, 10),
+        }));
+      } catch (e) { /* ignore */ }
+    }
+  }
+
   function build() {
     host = document.createElement("div");
     host.id = "amz-asin-parser-root";
-    host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647;";
+    host.style.cssText = "position:fixed;right:16px;top:16px;z-index:2147483647;";
     try {
-      var saved = JSON.parse(localStorage.getItem("amzAsinPanelPos") || "null");
+      var saved = JSON.parse(localStorage.getItem("amzAsinPanelPos2") || "null");
       if (saved && isFinite(saved.left) && isFinite(saved.top)) {
-        host.style.left = Math.max(4, saved.left) + "px";
-        host.style.top = Math.max(4, saved.top) + "px";
+        // 钳制到当前视口内，避免换了窗口尺寸后面板留在屏幕外
+        var maxLeft = Math.max(4, window.innerWidth - 372);
+        var maxTop = Math.max(4, window.innerHeight - 120);
+        var left = Math.min(Math.max(4, saved.left), maxLeft);
+        var top = Math.min(Math.max(4, saved.top), maxTop);
+        host.style.left = left + "px";
+        host.style.top = top + "px";
         host.style.right = "auto";
         host.style.bottom = "auto";
       }
@@ -325,6 +385,10 @@
       ".row:last-child{border-bottom:0}",
       ".row.me{background:#e8f0ff;border-radius:4px}",
       ".d{color:#667085;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".cat{color:#475467;font-size:11.5px;margin:0 0 6px;display:flex;align-items:center;gap:6px}",
+      ".cat .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".cp{border:1px solid #cfd6df;background:#fff;color:#146eb4;border-radius:3px;font-size:11px;height:20px;padding:0 6px;cursor:pointer;flex:0 0 auto}",
+      ".cat b{color:#667085;font-weight:600;margin-right:4px}",
       ".bench{display:flex;margin:0 0 8px;align-items:center;gap:6px}",
       ".bench input{flex:1;height:28px;border:1px solid #cfd6df;border-radius:4px;padding:0 8px;font-size:12px}",
       ".msg{color:#b42318;font-size:11.5px;margin:-4px 0 6px;display:none}",
@@ -356,6 +420,8 @@
       "</div>",
     ].join("");
     document.documentElement.appendChild(host);
+    clampHost();
+    setTimeout(clampHost, 60);
 
     var hd = shadow.querySelector(".hd");
     var dragging = null;
@@ -379,7 +445,7 @@
       if (!dragging) return;
       dragging = null;
       try {
-        localStorage.setItem("amzAsinPanelPos", JSON.stringify({
+        localStorage.setItem("amzAsinPanelPos2", JSON.stringify({
           left: parseInt(host.style.left, 10), top: parseInt(host.style.top, 10),
         }));
       } catch (err) { /* ignore */ }
@@ -462,6 +528,34 @@
     bd.textContent = "";
     bd.appendChild(benchRow);
     bd.appendChild(msgBox);
+    if (data.category) {
+      var cat = el("div", "cat", "");
+      var cb = el("b", "", "分类");
+      var tx = el("span", "tx", data.category);
+      tx.title = data.category;
+      var cp = el("button", "cp", "复制");
+      cp.title = "复制分类";
+      cp.addEventListener("click", function () {
+        var text = data.category || "";
+        var old = cp.textContent;
+        var done = function () { cp.textContent = "已复制"; setTimeout(function () { cp.textContent = old; }, 1200); };
+        var fallback = function () {
+          var ta = document.createElement("textarea");
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+          ta.remove();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () { fallback(); done(); });
+        } else {
+          fallback(); done();
+        }
+      });
+      cat.appendChild(cb);
+      cat.appendChild(tx);
+      cat.appendChild(cp);
+      bd.appendChild(cat);
+    }
 
     if (!prices[data.current]) prices[data.current] = priceFromDom();
     data.list.forEach(function (item) {
@@ -508,7 +602,7 @@
   }
 
   function targetBuild() {
-    if (target.host) return;
+    if (target.host) { target.host.style.display = ""; return; }
     var h = document.createElement("div");
     h.id = "amz-asin-target-root";
     h.style.cssText = "position:fixed;z-index:2147483646;";
@@ -538,11 +632,16 @@
       "</style>",
       '<div class="card">',
       '  <div class="hd"><b>目标商品</b><span class="cnt" id="tcnt">0</span>',
-      '    <button class="x" id="tclose">×</button></div>',
+      '    <button class="x" id="tfold" title="收起">收起</button>',
+      '    <button class="x" id="tclose" title="关闭">×</button></div>',
       '  <div class="ttl" id="tttl"></div>',
+      '  <div class="ttl" id="tcat"></div>',
       '  <div class="bd" id="tbd"></div>',
       "</div>",
     ].join("");
+    sh.getElementById("tfold").addEventListener("click", function () {
+      if (target.host) target.host.style.display = "none";
+    });
     sh.getElementById("tclose").addEventListener("click", closeTarget);
     document.documentElement.appendChild(h);
     target.host = h;
@@ -566,9 +665,12 @@
   function renderTarget() {
     if (!target.asin) return;
     targetBuild();
+    if (target.host) target.host.style.display = "";
     var sh = target.shadow;
     sh.getElementById("tcnt").textContent = target.list.length || (target.loading ? "…" : 0);
     sh.getElementById("tttl").textContent = target.title || (target.loading ? "读取中…" : "");
+    var tc = sh.getElementById("tcat");
+    if (tc) { tc.textContent = target.category || ""; tc.title = target.category || ""; }
     var bd = sh.getElementById("tbd");
     bd.textContent = "";
     if (target.error) { bd.appendChild(el("div", "empty", target.error)); placeTarget(); return; }
@@ -601,6 +703,7 @@
   function loadTarget(asin) {
     target.asin = asin;
     target.title = "";
+    target.category = "";
     target.list = [];
     target.prices = {};
     target.error = "";
@@ -609,6 +712,7 @@
     fetchHtml(asin).then(function (html) {
       var t = html.match(/<span id="productTitle"[^>]*>([\s\S]*?)<\/span>/);
       target.title = t ? t[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().slice(0, 80) : "";
+      target.category = categoryFromHtml(html);
       var map = variantsFromHtml(html);
       add(map, asin, []);
       var list = [];
@@ -678,7 +782,10 @@
     refresh();
     var root = document.querySelector("#dp") || document.querySelector("#twister_feature_div") || document.body;
     new MutationObserver(schedule).observe(root, { childList: true, subtree: true });
-    window.addEventListener("resize", placeTarget);
+    window.addEventListener("resize", function () {
+      clampHost();
+      placeTarget();
+    });
     window.__asinParser = parse;
   }
 
@@ -689,6 +796,7 @@
       sendResponse({
         ok: true, count: d.count, current: d.current,
         price: prices[d.current] || priceFromDom(),
+        category: d.category || "",
         asins: d.list.map(function (x) { return x.asin; }),
       });
     });

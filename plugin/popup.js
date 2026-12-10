@@ -41,6 +41,20 @@
     r2.appendChild(v2);
     bd.appendChild(r2);
 
+    if (data.category) {
+      var r3 = document.createElement("div");
+      r3.className = "row";
+      var l3 = document.createElement("span");
+      l3.textContent = "分类";
+      var v3 = document.createElement("span");
+      v3.className = "cat";
+      v3.textContent = data.category;
+      v3.title = data.category;
+      r3.appendChild(l3);
+      r3.appendChild(v3);
+      bd.appendChild(r3);
+    }
+
     var btn = document.createElement("button");
     btn.className = "btn";
     btn.textContent = "复制全部 ASIN（" + data.count + "）";
