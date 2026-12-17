@@ -1998,6 +1998,10 @@ function termDataRows(rows, kind = "keyword") {
 
 function renderTermData() {
   const box = $("termDataWrap");
+  // 重绘（翻译轮询/标记等）会重建表格，先记住滚动位置，避免上下/左右跳回
+  const prevWrap = box.querySelector(".wrapx");
+  const prevTop = prevWrap ? prevWrap.scrollTop : 0;
+  const prevLeft = prevWrap ? prevWrap.scrollLeft : 0;
   if (TERM_DATA_ERROR) {
     box.innerHTML = `<div class="empty">搜索词数据加载失败：${esc(TERM_DATA_ERROR)}</div>`;
     return;
@@ -2083,6 +2087,8 @@ function renderTermData() {
     <th>父 SKU</th>${sortTh("campaign_name", "广告活动")}<th>广告组</th><th>广告产品 ASIN</th><th>子 SKU</th>
     ${tail}<th>操作</th>
   </tr></thead><tbody>${termDataRows(rows, TERM_KIND)}</tbody></table></div>`;
+  const nextWrap = box.querySelector(".wrapx");
+  if (nextWrap) { nextWrap.scrollTop = prevTop; nextWrap.scrollLeft = prevLeft; }
   box.querySelectorAll("th[data-tkey]").forEach(th => th.onclick = () => {
     const key = th.dataset.tkey;
     if (TERM_SORT.field === key) TERM_SORT.dir *= -1;
