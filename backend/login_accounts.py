@@ -66,6 +66,15 @@ CREATE TABLE IF NOT EXISTS auto_collect_set_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_auto_set_runs_run
     ON auto_collect_set_runs(run_id);
+CREATE TABLE IF NOT EXISTS auto_collect_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id      INTEGER NOT NULL DEFAULT 0,
+    set_name    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT '',
+    message     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_auto_collect_logs_run
+    ON auto_collect_logs(run_id, id);
 """
 
 
@@ -294,6 +303,50 @@ def list_auto_runs(limit: int = 20) -> List[Dict[str, Any]]:
             r["sets"] = set_items
             out.append(r)
         return out
+    finally:
+        conn.close()
+
+
+# ───────────────────────── 自动采集详细进度日志 ─────────────────────────
+
+def add_auto_log(run_id: int, message: str, set_name: str = "",
+                 created_at: str = "") -> int:
+    """追加一条自动采集执行日志 (供详情弹窗滚动实时展示)"""
+    if not run_id:
+        return 0
+    text = str(message or "").strip()[:1500]
+    if not text:
+        return 0
+    conn = _connect()
+    try:
+        cur = conn.execute(
+            "INSERT INTO auto_collect_logs(run_id, set_name, created_at, message) "
+            "VALUES(?,?,?,?)",
+            (int(run_id), str(set_name or "")[:120], created_at or _now(), text))
+        conn.commit()
+        return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
+def list_auto_logs(run_id: int, after_id: int = 0, limit: int = 500) -> Dict[str, Any]:
+    """按批次读取详细日志; after_id 用于前端增量拉取新行"""
+    rid = int(run_id or 0)
+    after = int(after_id or 0)
+    limit = max(1, min(int(limit or 500), 1000))
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, run_id, set_name, created_at, message FROM auto_collect_logs "
+            "WHERE run_id = ? AND id > ? ORDER BY id ASC LIMIT ?",
+            (rid, after, limit)).fetchall()
+        items = [dict(r) for r in rows]
+        last_id = int(items[-1]["id"]) if items else after
+        total = conn.execute(
+            "SELECT COUNT(1) AS c FROM auto_collect_logs WHERE run_id = ?",
+            (rid,)).fetchone()["c"]
+        return {"run_id": rid, "items": items, "last_id": last_id,
+                "total": int(total or 0)}
     finally:
         conn.close()
 

@@ -154,13 +154,26 @@ def _run_auto_collect(run_id: int, configs: List[Dict[str, Any]],
     results: List[Dict[str, Any]] = []
     status = "failed"
     message = ""
+
+    def log(msg: str, set_name: str = "") -> None:
+        """写入自动采集实时详细日志 (详情弹窗滚动展示)"""
+        try:
+            la.add_auto_log(run_id, str(msg or "").strip(), set_name)
+        except Exception:               # noqa: BLE001
+            pass
+
     try:
+        log(f"===== 自动采集批次 #{run_id} 开始：共 {total} 套账号"
+            f"（触发方式：{trigger_source}） =====")
         for idx, cfg in enumerate(configs, 1):
             cfg_name = cfg.get("name") or f"账号套{cfg.get('id') or idx}"
             with _LOCK:
                 _STATE["current"] = (
                     f"{cfg_name}（赛狐 {cfg.get('sellfox_user') or ''} / "
                     f"店小秘 {cfg.get('dxm_user') or ''}）")
+            log(f"===== [{idx}/{total}] 账号套「{cfg_name}」开始"
+                f"（赛狐 {cfg.get('sellfox_user') or '-'} / "
+                f"店小秘 {cfg.get('dxm_user') or '-'}） =====", cfg_name)
             started = _now()
             try:
                 result = auth_flow.run_flow(
@@ -168,12 +181,23 @@ def _run_auto_collect(run_id: int, configs: List[Dict[str, Any]],
                     str(cfg.get("sellfox_pass") or ""),
                     str(cfg.get("dxm_user") or ""),
                     str(cfg.get("dxm_pass") or ""),
-                    collector=collector)
+                    collector=collector,
+                    progress=lambda m, _n=cfg_name: log(m, _n))
             except Exception as exc:        # noqa: BLE001
                 result = {"ok": False, "error": f"{type(exc).__name__}: {exc}",
                           "steps": {}}
+                log(f"账号套「{cfg_name}」执行异常：{type(exc).__name__}: {exc}",
+                    cfg_name)
             finished = _now()
             summary = _summarize_result(result)
+            log(f"----- [{idx}/{total}] 账号套「{cfg_name}」结束：{summary.get('status')} · "
+                f"赛狐登录 {'成功' if summary.get('login_sellfox_ok') else '失败'} · "
+                f"店小秘登录 {'成功' if summary.get('login_dxm_ok') else '失败'} · "
+                f"同步登录态 {'成功' if summary.get('sync_ok') else '失败'} · "
+                f"采集 {summary.get('collect_status') or '-'} · "
+                f"退出 赛狐{'成功' if summary.get('logout_sellfox_ok') else '失败'}"
+                f"/店小秘{'成功' if summary.get('logout_dxm_ok') else '失败'}"
+                f"（{started} ~ {finished}） -----", cfg_name)
             try:
                 la.record_auto_set_run(run_id, cfg, started, finished,
                                        summary, result)
@@ -208,6 +232,7 @@ def _run_auto_collect(run_id: int, configs: List[Dict[str, Any]],
     except Exception as exc:            # noqa: BLE001
         status = "failed"
         message = f"自动采集异常：{type(exc).__name__}: {str(exc)[:200]}"
+        log(f"自动采集异常：{type(exc).__name__}: {str(exc)[:300]}")
     finally:
         finished = _now()
         try:
@@ -216,6 +241,8 @@ def _run_auto_collect(run_id: int, configs: List[Dict[str, Any]],
                                failed_sets=failed, message=message)
         except Exception:               # noqa: BLE001
             pass
+        log(f"===== 自动采集批次 #{run_id} 结束：状态 {status} · 共 {total} 套，"
+            f"成功 {success}，失败 {failed} · {message} =====")
         with _LOCK:
             _STATE.update({
                 "running": False,
@@ -234,6 +261,13 @@ def start_auto_collect(trigger: str = "schedule",
                        collector: Optional[Callable[[Dict[str, Any]], Any]] = None
                        ) -> Dict[str, Any]:
     """启动一次自动采集（后台线程）：按启用账号套逐套执行 1-5 步"""
+    try:
+        from backend.quick_login import quick_login_status
+        if quick_login_status().get("running"):
+            return {"ok": False, "running": True,
+                    "error": "9222 自动登录正在运行，请稍后再试"}
+    except Exception:               # noqa: BLE001
+        pass
     configs = la.list_login_accounts(enabled_only=True)
     with _LOCK:
         if _STATE.get("running"):
@@ -297,3 +331,18 @@ def api_status() -> Dict[str, Any]:
 @router.get("/records")
 def api_records(limit: int = Query(20, ge=1, le=100)) -> Dict[str, Any]:
     return {"runs": la.list_auto_runs(limit)}
+
+
+@router.get("/logs")
+def api_logs(run_id: int = Query(0, ge=0),
+             after_id: int = Query(0, ge=0),
+             limit: int = Query(500, ge=1, le=1000)) -> Dict[str, Any]:
+    """自动采集详细日志 (按批次; after_id 增量拉取, 用于滚动实时展示)"""
+    with _LOCK:
+        cur_rid = int(_STATE.get("run_id") or 0)
+        cur_running = bool(_STATE.get("running"))
+    rid = int(run_id or cur_rid)
+    res = la.list_auto_logs(rid, after_id=after_id, limit=limit)
+    res["running"] = bool(cur_running and cur_rid == rid)
+    res["current_run_id"] = cur_rid
+    return res

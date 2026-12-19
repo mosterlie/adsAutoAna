@@ -832,6 +832,7 @@ LATEST_STATE: Dict[str, Any] = {
     "startedAt": "", "finishedAt": "",
 }
 _LATEST_LOCK = threading.Lock()
+_LATEST_PROGRESS_SEQ = 0
 
 
 def _latest_ensure_table(conn) -> None:
@@ -872,8 +873,11 @@ def _latest_db_update(run_id: int, **fields: Any) -> None:
 
 
 def _latest_log(level: str, message: str, detail: str = "") -> None:
+    global _LATEST_PROGRESS_SEQ
     with _LATEST_LOCK:
+        _LATEST_PROGRESS_SEQ += 1
         LATEST_STATE["progress"].append({
+            "seq": _LATEST_PROGRESS_SEQ,
             "time": datetime.now().strftime("%H:%M:%S"),
             "level": level, "message": message, "detail": detail,
         })
@@ -884,12 +888,15 @@ def _latest_log(level: str, message: str, detail: str = "") -> None:
 
 def _run_latest_refresh(run_id: int = 0) -> None:
     """在线产品 + 昨日广告数据 + 昨日在投活动搜索词/ASIN。"""
+    global _LATEST_PROGRESS_SEQ
     day = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
-    LATEST_STATE.update({
-        "running": True, "stage": "online", "day": day, "done": 0, "total": 0,
-        "runId": run_id, "current": "", "error": "", "progress": [],
-        "startedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "finishedAt": "",
-    })
+    with _LATEST_LOCK:
+        _LATEST_PROGRESS_SEQ = 0
+        LATEST_STATE.update({
+            "running": True, "stage": "online", "day": day, "done": 0, "total": 0,
+            "runId": run_id, "current": "", "error": "", "progress": [],
+            "startedAt": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "finishedAt": "",
+        })
     errors: List[str] = []
     online_count = 0
     ad_data_status = ""

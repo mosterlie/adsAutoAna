@@ -102,69 +102,27 @@
   function ensureTopActions(active) {
     const right = document.querySelector(".topbar-right");
     if (!right) return;
-    // 右上角只保留三个按钮：打开9222 / 同步登录态 / 采集最新。
+    // 右上角只保留「打开9222」按钮（已去掉 同步登录态 / 采集最新 按钮）
+    // 移除先前可能创建的旧按钮节点
+    ["navBtnSync", "navBtnLatest"].forEach((id) => {
+      const old = document.getElementById(id);
+      if (old) old.remove();
+    });
     let btn = document.getElementById("navBtnOpenChrome");
     if (!btn) {
       btn = document.createElement("button");
       btn.id = "navBtnOpenChrome";
       btn.className = "btn btn-ghost";
-      btn.onclick = async () => {
-        btn.disabled = true;
-        btn.textContent = "启动中…";
-        try {
-          const r = await fetch("/api/cookies/browser/open", { method: "POST" });
-          const d = await r.json();
-          navToast(d.message || (d.ok ? "调试 Chrome 已就绪" : "启动失败"), !d.ok);
-        } catch (e) {
-          navToast("启动失败：" + (e.message || e), true);
-        } finally {
-          btn.disabled = false;
-          btn.textContent = "打开9222";
-        }
-      };
+      btn.onclick = () => { openQuickLoginChooser(btn); };
       right.appendChild(btn);
     }
     btn.textContent = "打开9222";
-    btn.title = "启动带 9222 调试端口的 Chrome（已在运行则复用，并补开赛狐/店小秘页面）";
-
-    let sync = document.getElementById("navBtnSync");
-    if (!sync) {
-      sync = document.createElement("button");
-      sync.id = "navBtnSync";
-      sync.className = "btn btn-ghost";
-      sync.onclick = async () => {
-        sync.disabled = true; sync.textContent = "同步中…";
-        try {
-          const r = await fetch("/api/cookies/sync", { method: "POST" });
-          const d = await r.json();
-          if (!r.ok) { navToast(d.detail || "同步失败", true); return; }
-          const sites = d.sites || [];
-          const brief = sites.map((s) => (s.saved
-            ? `${s.label} ${s.count} 项`
-            : `${s.label}失败（${s.error || "未知"}）`));
-          navToast(`登录态已同步：${brief.join(" / ")}`, sites.some((s) => !s.saved));
-        } catch (e) { navToast("同步失败：" + (e.message || e), true); }
-        finally { sync.disabled = false; sync.textContent = "同步登录态"; }
-      };
-      right.appendChild(sync);
-    }
-    sync.textContent = "同步登录态";
-    sync.title = "从调试 Chrome 同步赛狐 / 店小秘登录态";
-
-    let latest = document.getElementById("navBtnLatest");
-    if (!latest) {
-      latest = document.createElement("button");
-      latest.className = "btn btn-ghost";
-      latest.id = "navBtnLatest";
-      latest.onclick = () => navStartLatest(latest);
-      right.appendChild(latest);
-      checkLatestRunning(latest);
-    }
-    latest.textContent = "采集最新";
-    latest.title = "在线产品 + 上一日全量广告数据 + 上一日在投活动搜索数据";
+    btn.title = "选择登陆账号组合，在 9222 调试 Chrome 自动登录赛狐/店小秘并同步登录态";
+    btn.classList.remove("btn-primary");
+    btn.classList.add("btn-ghost");
 
     // 隐藏页面自带的状态文字、链接和旧按钮，保留原 DOM 供页面脚本使用。
-    const keep = new Set(["navBtnOpenChrome", "navBtnSync", "navBtnLatest"]);
+    const keep = new Set(["navBtnOpenChrome"]);
     Array.from(right.children).forEach((el) => {
       if (keep.has(el.id)) {
         el.style.display = "";
@@ -172,9 +130,6 @@
         el.style.display = "none";
       }
     });
-    latest.classList.add("btn-ghost");
-    latest.classList.remove("btn-primary");
-    [btn, sync].forEach((b) => { b.classList.remove("btn-primary"); b.classList.add("btn-ghost"); });
   }
 
   let navLatestTimer = null;
@@ -191,6 +146,151 @@
     el.classList.add("on");
     clearTimeout(el._timer);
     el._timer = setTimeout(() => el.classList.remove("on"), 3200);
+  }
+
+  /* ============ 打开9222 → 选择登陆账号组合 → 自动登录并同步登录态 ============ */
+  const qlState = { accounts: [], running: false, status: null, timer: null, btn: null };
+
+  function qlEsc(s) { return escapeHtml(s); }
+  function qlModalEl() { return document.getElementById("navQuickLoginModal"); }
+
+  function qlBtnBusy(busy) {
+    const b = qlState.btn || document.getElementById("navBtnOpenChrome");
+    if (!b) return;
+    b.disabled = !!busy;
+    b.textContent = busy ? "自动登录中…" : "打开9222";
+  }
+
+  function qlRender() {
+    const modal = qlModalEl();
+    if (!modal) return;
+    const body = modal.querySelector("[data-ql-body]");
+    if (!body) return;
+    const st = qlState.status || {};
+    const running = !!(qlState.running || st.running);
+    const accounts = qlState.accounts || [];
+    const currentId = Number(st.account_id || 0);
+    const rows = accounts.map((it) => {
+      const thisRunning = running && currentId === Number(it.id);
+      return `<button type="button" class="la-btn ${thisRunning ? "la-btn-pri" : ""}" data-ql-id="${Number(it.id)}"
+        ${running ? "disabled" : ""} style="display:block;width:100%;height:auto;padding:9px 12px;text-align:left;margin-bottom:8px;line-height:1.5;">
+        <b>${qlEsc(it.name || ("账号套" + it.id))}</b>
+        <span class="la-sub"> · #${Number(it.id)} · ${it.enabled ? "启用中" : "已停用"}</span><br>
+        <span class="la-sub">赛狐：${qlEsc(it.sellfox_user || "-")} ｜ 店小秘：${qlEsc(it.dxm_user || "-")}</span>
+      </button>`;
+    }).join("");
+    const showStatus = running || !!(st.message || st.finished_at);
+    const statusHtml = showStatus
+      ? `<div class="la-panel" style="padding:10px 12px;border:1px solid #e4e7ec;border-radius:6px;margin-bottom:10px;">
+           <div style="font-weight:700;font-size:12px;color:#344054;margin-bottom:4px;">${
+             running ? "⏳ 正在自动登录并同步登录态…" :
+             (st.ok ? "✅ 登录并同步登录态成功" : "❌ 登录/同步未完成")}</div>
+           <div class="la-hint">${qlEsc(st.message || "")}</div>
+         </div>` : "";
+    body.innerHTML = `
+      <div class="la-hint" style="margin-bottom:10px;">
+        选择一套登陆账号组合：9222 未打开会先启动调试 Chrome，已打开则跳过启动；随后清理两站旧登录态 → 自动登录赛狐/店小秘 → 同步登录态并设为默认账号；登录后保持在线，不自动退出。
+      </div>
+      ${statusHtml}
+      <div>${rows || `<div class="nav-history-empty" style="padding:14px;">还没有配置登陆账号组合</div>`}</div>
+      ${accounts.length ? "" : `<button type="button" class="la-btn la-btn-pri" data-ql-goto>去添加登陆账号配置</button>`}
+    `;
+    body.querySelectorAll("[data-ql-id]").forEach((b) => {
+      b.onclick = () => qlStart(Number(b.dataset.qlId));
+    });
+    const goto = body.querySelector("[data-ql-goto]");
+    if (goto) goto.onclick = () => {
+      const m = qlModalEl(); if (m) m.classList.remove("on");
+      openLoginAccountsView();
+    };
+  }
+
+  async function qlLoad() {
+    const modal = qlModalEl();
+    if (!modal) return;
+    try {
+      const [r1, r2] = await Promise.all([
+        fetch("/api/login-accounts/list"),
+        fetch("/api/login-accounts/quick-login/status"),
+      ]);
+      const d1 = await r1.json();
+      if (!r1.ok) throw new Error(d1.detail || `HTTP ${r1.status}`);
+      const st = r2.ok ? await r2.json() : {};
+      qlState.accounts = d1.items || [];
+      qlState.status = st || {};
+      qlState.running = !!st.running;
+    } catch (e) {
+      const body = modal.querySelector("[data-ql-body]");
+      if (body) body.innerHTML = `<div class="nav-history-empty">读取失败：${qlEsc(e.message || e)}</div>`;
+      return;
+    }
+    qlRender();
+    if (qlState.running) { qlBtnBusy(true); qlPoll(); }
+    else qlBtnBusy(false);
+  }
+
+  function qlPoll() {
+    if (qlState.timer) { clearInterval(qlState.timer); qlState.timer = null; }
+    const tick = async () => {
+      let s;
+      try {
+        const r = await fetch("/api/login-accounts/quick-login/status");
+        s = await r.json();
+      } catch (e) { return; }
+      qlState.status = s;
+      qlState.running = !!s.running;
+      if (s.running) { qlBtnBusy(true); qlRender(); return; }
+      if (qlState.timer) { clearInterval(qlState.timer); qlState.timer = null; }
+      qlBtnBusy(false);
+      qlRender();
+      const msg = s.message || (s.ok ? "自动登录并同步登录态成功" : "自动登录失败");
+      navToast(msg, !s.ok);
+      if (s.ok) setTimeout(() => { const m = qlModalEl(); if (m) m.classList.remove("on"); }, 1200);
+    };
+    qlState.timer = setInterval(tick, 1000);
+    tick();
+  }
+
+  async function qlStart(id) {
+    if (qlState.running) return;
+    try {
+      const r = await fetch("/api/login-accounts/quick-login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || d.msg || "启动失败");
+      qlState.running = true;
+      qlState.status = { running: true, account_id: id, message: "正在启动…" };
+      qlBtnBusy(true);
+      qlRender();
+      qlPoll();
+    } catch (e) {
+      navToast("自动登录启动失败：" + (e.message || e), true);
+    }
+  }
+
+  async function openQuickLoginChooser(btn) {
+    qlState.btn = btn;
+    let modal = qlModalEl();
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "navQuickLoginModal";
+      modal.className = "nav-history-modal";
+      modal.innerHTML = `<div class="nav-history-card" style="width:min(560px,94vw);">
+        <div class="nav-history-head"><b>9222 自动登录</b>
+          <span class="muted">选择登陆账号组合 → 自动登录并同步登录态</span>
+          <span class="sp"></span>
+          <button type="button" class="nav-history-close" data-close>关闭</button>
+        </div>
+        <div class="nav-history-body" data-ql-body><div class="nav-history-empty">加载中…</div></div>
+      </div>`;
+      document.body.appendChild(modal);
+      modal.querySelector("[data-close]").onclick = () => modal.classList.remove("on");
+      modal.onclick = (e) => { if (e.target === modal) modal.classList.remove("on"); };
+    }
+    modal.classList.add("on");
+    await qlLoad();
   }
   function navLatestPanel() {
     let el = document.getElementById("navLatestPanel");
@@ -275,16 +375,15 @@
               <b>登录态账号</b><span>赛狐 / 店小秘 Cookie 与默认账号</span>
             </button>
             <button type="button" class="sys-card" data-sys="loginaccounts">
-              <b>登陆账号配置</b><span>多套赛狐 / 店小秘账号密码，启用后自动采集逐套执行</span>
+              <b>登陆账号配置</b><span>多套赛狐 / 店小秘账号密码组合，供自动登录与数据采集使用</span>
             </button>
-            <button type="button" class="sys-card" data-sys="history">
-              <b>采集记录</b><span>查看每次采集的时间与结果</span>
+            <button type="button" class="sys-card" data-sys="datacollect">
+              <b>数据采集</b><span>自动采集状态、立即采集与采集记录</span>
             </button>
             <button type="button" class="sys-card" data-sys="api">
               <b>接口查询</b><span>打开接口文档与调试页面</span>
             </button>
           </div>
-          <div class="sys-note" id="sysSchedule">定时任务：读取中…</div>
           <div class="sys-note">
             账号独立页：
             <a href="/static/accounts-sellfox.html" target="_blank" rel="noopener">赛狐账号</a>
@@ -309,32 +408,12 @@
           if (act === "api") { window.open("/static/api-docs.html", "_blank", "noopener"); return; }
           modal.classList.remove("on");
           if (act === "accounts") openCookieView();
-          if (act === "history") openLatestHistory();
           if (act === "loginaccounts") openLoginAccountsView();
+          if (act === "datacollect") openDataCollectView();
         };
       });
     }
     modal.classList.add("on");
-    const schedule = modal.querySelector("#sysSchedule");
-    try {
-      const r = await fetch("/api/daily/latest/schedule");
-      const d = await r.json();
-      const jobs = d.jobs || [];
-      if (!d.enabled) {
-        schedule.textContent = "定时任务：未启用";
-      } else if (jobs.length) {
-        const plan = jobs.map(j => `${j.time} ${j.label}`).join(" · ");
-        const next = jobs.map(j => j.next_run).filter(Boolean).sort()[0] || d.next_run;
-        schedule.innerHTML = `定时任务：${escapeHtml(plan)}<br>`
-          + `<span class="muted">下一次 ${escapeHtml(next || "-")}（失败不补偿）</span>`;
-      } else {
-        schedule.textContent = d.next_run
-          ? `定时任务：每天 02:00 · 下一次 ${d.next_run}（失败不补偿）`
-          : "定时任务：未启用";
-      }
-    } catch (e) {
-      schedule.textContent = "定时任务：状态读取失败";
-    }
   }
 
   const HISTORY_STATUS = { running: "采集中", done: "完成", partial: "部分完成", failed: "失败" };
@@ -563,7 +642,7 @@
         ${debug.exists ? "" : ' · <span class="nav-history-status failed">目录不存在</span>'}
       </div>` : "";
     if (!ckState.sites.length) {
-      body.innerHTML = debugHtml + `<div class="nav-history-empty">暂无账号，请点右上角「打开9222」登录后，「同步登录态」</div>`;
+      body.innerHTML = debugHtml + `<div class="nav-history-empty">暂无账号，请点右上角「打开9222」选择登陆账号，自动登录并同步登录态</div>`;
       bindCopyDebug(body);
       return;
     }
@@ -631,8 +710,8 @@
                  <th style="width:320px;">操作</th></tr></thead>
                <tbody>${rows}</tbody></table>`
           : `<div class="nav-history-empty" style="padding:16px;">
-               还没有保存账号：先在调试 Chrome 登录 ${escapeHtml(s.label)}，
-               再点右上角「同步登录态」</div>`}
+               还没有保存账号：请点右上角「打开9222」选择登陆账号，
+               自动登录并同步登录态</div>`}
         ${detailHtml}
       </div>`;
     }).join("") + `<div style="padding:10px 2px 4px;color:#667085;font-size:11.5px;">
@@ -666,7 +745,7 @@
     bindCopyDebug(body);
   }
 
-  /* ================= 系统管理 → 登陆账号配置 ================= */
+  /* ================= 系统管理 → 登陆账号配置（账号组合配置） ================= */
   const LA_COLLECT_LABEL = {
     success: ["采集成功", "done"],
     reserved: ["已预留(待定)", "partial"],
@@ -680,10 +759,7 @@
     failed: ["失败", "failed"],
   };
   const LA_TRIGGER = { schedule: "定时自动", manual: "手动触发", cli: "命令行" };
-  const laState = {
-    items: [], records: [], status: null,
-    editing: null, pollTimer: null, expandedRun: null,
-  };
+  const laState = { items: [], editing: null };
 
   function laBadge(text, cls) {
     return `<span class="nav-history-status ${cls || ""}">${escapeHtml(text)}</span>`;
@@ -700,42 +776,7 @@
     const pair = LA_COLLECT_LABEL[status] || [status || "未执行", ""];
     return `<div>${laBadge(pair[0], pair[1])}</div>${laMsg(msg)}`;
   }
-  function laStateStatus(s) {
-    if (!s || !s.run_id) return ["未执行", ""];
-    if (s.running) return ["执行中", "running"];
-    if (!s.total) return ["失败", "failed"];
-    if (s.success_sets === s.total) return ["成功", "done"];
-    if (s.success_sets > 0) return ["部分成功", "partial"];
-    return ["失败", "failed"];
-  }
-  function laStatusInner() {
-    const s = laState.status || {};
-    const pair = laStateStatus(s);
-    const brief = s.run_id
-      ? `批次 #${s.run_id} · ${LA_TRIGGER[s.trigger_source] || s.trigger_source || ""} · `
-        + `${escapeHtml(s.started_at || "-")} ~ ${escapeHtml(s.finished_at || "进行中")}`
-        + ` · 进度 ${Number(s.done || 0)}/${Number(s.total || 0)}`
-        + ` · 成功 ${Number(s.success_sets || 0)} / 失败 ${Number(s.failed_sets || 0)}`
-      : "尚未执行过自动采集";
-    const extra = [];
-    if (s.current) extra.push(`当前：${escapeHtml(s.current)}`);
-    if (s.message) extra.push(escapeHtml(s.message));
-    return `<div class="la-panel-head"><b>自动采集状态</b>${laBadge(pair[0], pair[1])}</div>`
-      + `<div class="la-hint">${brief}</div>`
-      + (extra.length ? `<div class="la-hint">${extra.join(" · ")}</div>` : "");
-  }
-  function laUpdateStatusDom() {
-    const modal = document.getElementById("navLoginAccountModal");
-    if (!modal) return;
-    const box = modal.querySelector("[data-la-status]");
-    if (box) box.innerHTML = laStatusInner();
-    const runBtn = modal.querySelector("[data-la-run]");
-    if (runBtn) {
-      const running = !!(laState.status && laState.status.running);
-      runBtn.disabled = running;
-      runBtn.textContent = running ? "自动采集中…" : "立即自动采集";
-    }
-  }
+
   function laFormHtml(ed) {
     const isNew = !ed.id;
     const checked = ed.enabled === false ? "" : "checked";
@@ -753,6 +794,7 @@
       </div>
     </div>`;
   }
+
   function laRender() {
     const modal = document.getElementById("navLoginAccountModal");
     if (!modal) return;
@@ -776,55 +818,16 @@
           <thead><tr><th style="width:78px;">状态</th><th>备注 / 更新时间</th><th>赛狐账号</th><th>店小秘账号</th><th style="width:190px;">操作</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>`
-      : `<div class="nav-history-empty" style="padding:16px;">还没有配置账号套，点击「+ 新增账号套」添加。</div>`;
-    const runs = laState.records || [];
-    const recHtml = runs.length ? runs.map((run) => {
-      const rp = LA_RUN_STATUS[run.status] || [run.status || "-", ""];
-      const expanded = Number(run.id) === Number(laState.expandedRun);
-      const setRows = (run.sets || []).map((s) => {
-        const sfLogout = s.login_sellfox_ok
-          ? laFlagCell(!!s.logout_sellfox_ok, s.logout_sellfox_msg)
-          : `<div>${laBadge("未执行", "")}</div>`;
-        const dxmLogout = s.login_dxm_ok
-          ? laFlagCell(!!s.logout_dxm_ok, s.logout_dxm_msg)
-          : `<div>${laBadge("未执行", "")}</div>`;
-        const sp = LA_RUN_STATUS[s.status] || [s.status || "-", ""];
-        return `<tr>
-          <td><b>${escapeHtml(s.set_name || "-")}</b><div class="la-sub">赛狐：${escapeHtml(s.sellfox_user || "-")}<br>店小秘：${escapeHtml(s.dxm_user || "-")}</div></td>
-          <td>${laFlagCell(!!s.login_sellfox_ok, s.login_sellfox_msg)}</td>
-          <td>${laFlagCell(!!s.login_dxm_ok, s.login_dxm_msg)}</td>
-          <td>${laFlagCell(!!s.sync_ok, s.sync_msg)}</td>
-          <td>${laCollectCell(s.collect_status, s.collect_msg)}</td>
-          <td>${sfLogout}${dxmLogout}</td>
-          <td>${laBadge(sp[0], sp[1])}<div class="la-sub">${escapeHtml(s.started_at || "")}<br>${escapeHtml(s.finished_at || "")}</div></td>
-        </tr>`;
-      }).join("");
-      return `<div class="la-run ${expanded ? "open" : "collapsed"}">
-        <div class="la-run-head" data-la-run-head="${run.id}" title="${expanded ? "点击收起" : "点击展开"}">
-          <span class="la-caret">${expanded ? "▾" : "▸"}</span>
-          <b>批次 #${run.id}</b>${laBadge(rp[0], rp[1])}
-          <span class="la-sub">${LA_TRIGGER[run.trigger_source] || run.trigger_source || ""} · ${escapeHtml(run.started_at || "-")} ~ ${escapeHtml(run.finished_at || "进行中")} · 成功 ${Number(run.success_sets || 0)} / 失败 ${Number(run.failed_sets || 0)} / 共 ${Number(run.total_sets || 0)} 套</span>
-          ${run.message ? `<span class="la-sub">${escapeHtml(run.message)}</span>` : ""}
-        </div>
-        ${expanded ? (setRows ? `<div class="la-table-wrap"><table class="nav-history-table la-table">
-          <thead><tr><th style="width:150px;">账号套</th><th>赛狐登录</th><th>店小秘登录</th><th>同步登录态</th><th>采集</th><th>退出</th><th style="width:120px;">结果 / 时间</th></tr></thead>
-          <tbody>${setRows}</tbody></table></div>`
-          : `<div class="la-hint" style="padding:6px 2px;">本批次没有执行账号。</div>`) : ""}
-      </div>`;
-    }).join("") : `<div class="nav-history-empty" style="padding:16px;">还没有自动采集记录。</div>`;
+      : `<div class="nav-history-empty" style="padding:16px;">还没有配置账号组合，点击右上角「+」添加。</div>`;
     body.innerHTML = `
       <div class="la-toolbar">
-        <b>账号配置</b><span class="la-sub">共 ${items.length} 套，启用 ${enabledCount} 套 · 启用后每次自动采集逐套执行 1-5 步</span>
+        <b>账号组合配置</b><span class="la-sub">共 ${items.length} 套，启用 ${enabledCount} 套 · 每套包含赛狐 / 店小秘账号密码</span>
         <span class="sp"></span>
-        <button type="button" class="la-btn la-btn-pri" data-la-new>+ 新增账号套</button>
+        <button type="button" class="la-btn la-btn-pri" data-la-new title="新增账号套" aria-label="新增账号套">+</button>
       </div>
       ${formHtml}
-      ${cfgTable}
-      <div class="la-panel" data-la-status>${laStatusInner()}</div>
-      <div class="la-toolbar" style="margin-top:6px;"><b>最近自动采集记录</b><span class="la-sub">每套账号的登陆、采集、退出情况</span></div>
-      ${recHtml}`;
+      ${cfgTable}`;
     bindLoginAccountEvents();
-    laUpdateStatusDom();
   }
 
   function bindLoginAccountEvents() {
@@ -842,14 +845,6 @@
         laRender();
         const form = modal.querySelector("[data-la-form]");
         if (form) form.scrollIntoView({ block: "nearest" });
-      };
-    });
-    body.querySelectorAll("[data-la-run-head]").forEach((head) => {
-      head.onclick = () => {
-        const id = Number(head.dataset.laRunHead);
-        // 手风琴：展开某条时其余记录全部闭合；再点当前条可收起
-        laState.expandedRun = Number(laState.expandedRun) === id ? null : id;
-        laRender();
       };
     });
     body.querySelectorAll("[data-la-toggle]").forEach((btn) => {
@@ -923,7 +918,7 @@
         });
         const d = await r.json();
         if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
-        navToast(payload.id ? "账号配置已更新" : "账号配置已新增");
+        navToast(payload.id ? "账号组合配置已更新" : "账号组合配置已新增");
         laState.editing = null;
         await loadLoginAccounts();
       } catch (e) {
@@ -939,69 +934,14 @@
     const modal = document.getElementById("navLoginAccountModal");
     if (!modal) return;
     try {
-      const [r1, r2, r3] = await Promise.all([
-        fetch("/api/login-accounts/list"),
-        fetch("/api/auto-collect/records?limit=20"),
-        fetch("/api/auto-collect/status"),
-      ]);
+      const r1 = await fetch("/api/login-accounts/list");
       const d1 = await r1.json();
       if (!r1.ok) throw new Error(d1.detail || `HTTP ${r1.status}`);
-      const d2 = r2.ok ? await r2.json() : { runs: [] };
-      const d3 = r3.ok ? await r3.json() : {};
       laState.items = d1.items || [];
-      laState.records = d2.runs || [];
-      laState.status = d3;
-      // 默认仅展开最近一条自动采集记录，其余闭合
-      laState.expandedRun = laState.records.length ? laState.records[0].id : null;
       laRender();
-      if (d3.running) laStartPoll();
     } catch (e) {
       const body = modal.querySelector("[data-body]");
       if (body) body.innerHTML = `<div class="nav-history-empty">读取失败：${escapeHtml(e.message || e)}</div>`;
-    }
-  }
-
-  function laStopPoll() {
-    if (laState.pollTimer) {
-      clearInterval(laState.pollTimer);
-      laState.pollTimer = null;
-    }
-  }
-  function laStartPoll() {
-    if (laState.pollTimer) return;
-    laState.pollTimer = setInterval(async () => {
-      const modal = document.getElementById("navLoginAccountModal");
-      if (!modal || !modal.classList.contains("on")) { laStopPoll(); return; }
-      try {
-        const r = await fetch("/api/auto-collect/status");
-        const s = await r.json();
-        laState.status = s;
-        laUpdateStatusDom();
-        if (!s.running) {
-          laStopPoll();
-          const ok = s.total > 0 && s.success_sets === s.total;
-          navToast(s.total === 0 ? (s.message || "自动采集失败")
-            : (ok ? "自动采集完成" : "自动采集完成，部分失败"), !ok);
-          await loadLoginAccounts();
-        }
-      } catch (e) { /* ignore */ }
-    }, 1500);
-  }
-  async function laRunNow() {
-    if (!confirm("将按所有已启用的登陆账号配置，逐套执行 1-5 步：\n打开登录页 → 模拟登录 → 同步登录态 → 采集 → 接口退出。\n\n继续？")) return;
-    const modal = document.getElementById("navLoginAccountModal");
-    const btn = modal && modal.querySelector("[data-la-run]");
-    if (btn) { btn.disabled = true; btn.textContent = "启动中…"; }
-    try {
-      const r = await fetch("/api/auto-collect/run", { method: "POST" });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
-      navToast(`自动采集已启动：批次 #${d.run_id}，共 ${d.total_sets} 套`);
-      await loadLoginAccounts();
-      laStartPoll();
-    } catch (e) {
-      if (btn) { btn.disabled = false; btn.textContent = "立即自动采集"; }
-      navToast("自动采集启动失败：" + (e.message || e), true);
     }
   }
 
@@ -1013,27 +953,486 @@
       modal.className = "nav-history-modal";
       modal.innerHTML = `<div class="nav-history-card" style="width:min(1180px,96vw);">
         <div class="nav-history-head"><b>登陆账号配置</b>
-          <span class="muted">配置多套赛狐 / 店小秘账号密码；启用后每次自动采集逐套执行 1-5 步并记录</span>
+          <span class="muted">配置多套赛狐 / 店小秘账号密码组合；供自动登录与数据采集使用</span>
           <span class="sp"></span>
-          <button type="button" class="la-btn la-btn-pri" data-la-run>立即自动采集</button>
-          <button type="button" class="la-btn" data-la-refresh>刷新</button>
           <button type="button" class="nav-history-close" data-close>关闭</button>
         </div>
         <div class="nav-history-body" data-body><div class="nav-history-empty">加载中…</div></div>
       </div>`;
       document.body.appendChild(modal);
-      modal.querySelector("[data-close]").onclick = () => {
-        modal.classList.remove("on");
-        laStopPoll();
-      };
-      modal.onclick = (e) => {
-        if (e.target === modal) { modal.classList.remove("on"); laStopPoll(); }
-      };
-      modal.querySelector("[data-la-refresh]").onclick = () => loadLoginAccounts();
-      modal.querySelector("[data-la-run]").onclick = () => laRunNow();
+      modal.querySelector("[data-close]").onclick = () => modal.classList.remove("on");
+      modal.onclick = (e) => { if (e.target === modal) modal.classList.remove("on"); };
     }
     modal.classList.add("on");
     await loadLoginAccounts();
+  }
+
+  /* ================= 系统管理 → 数据采集（自动采集状态/立即采集/记录） ================= */
+  const dcState = {
+    status: null, records: [], expandedRun: null, pollTimer: null,
+    tab: "auto", latestRows: [], latestLoaded: false, latestLoading: false,
+    latestError: "",
+  };
+
+  function dcModal() { return document.getElementById("navDataCollectModal"); }
+
+  function dcStateStatus(s) {
+    if (!s || !s.run_id) return ["未执行", ""];
+    if (s.running) return ["执行中", "running"];
+    if (!s.total) return ["失败", "failed"];
+    if (s.success_sets === s.total) return ["成功", "done"];
+    if (s.success_sets > 0) return ["部分成功", "partial"];
+    return ["失败", "failed"];
+  }
+
+  function dcStatusInner() {
+    const s = dcState.status || {};
+    const pair = dcStateStatus(s);
+    const brief = s.run_id
+      ? `批次 #${s.run_id} · ${LA_TRIGGER[s.trigger_source] || s.trigger_source || ""} · `
+        + `${escapeHtml(s.started_at || "-")} ~ ${escapeHtml(s.finished_at || "进行中")}`
+        + ` · 进度 ${Number(s.done || 0)}/${Number(s.total || 0)}`
+        + ` · 成功 ${Number(s.success_sets || 0)} / 失败 ${Number(s.failed_sets || 0)}`
+      : "尚未执行过自动采集";
+    const extra = [];
+    if (s.current) extra.push(`当前：${escapeHtml(s.current)}`);
+    if (s.message) extra.push(escapeHtml(s.message));
+    return `<div class="la-panel-head"><b>自动采集状态</b>${laBadge(pair[0], pair[1])}</div>`
+      + `<div class="la-hint">${brief}</div>`
+      + (extra.length ? `<div class="la-hint">${extra.join(" · ")}</div>` : "");
+  }
+
+  function dcUpdateRunBtn() {
+    const modal = dcModal();
+    if (!modal) return;
+    const runBtn = modal.querySelector("[data-dc-run]");
+    if (!runBtn) return;
+    const running = !!(dcState.status && dcState.status.running);
+    runBtn.disabled = running;
+    runBtn.textContent = running ? "自动采集中…" : "立即自动采集";
+  }
+
+  function dcLatestHtml() {
+    if (dcState.latestLoading) return `<div class="nav-history-empty">加载中…</div>`;
+    if (dcState.latestError && !(dcState.latestRows || []).length) {
+      return `<div class="nav-history-empty">读取失败：${escapeHtml(dcState.latestError)}</div>`;
+    }
+    const rows = dcState.latestRows || [];
+    if (!rows.length) return `<div class="nav-history-empty">还没有采集记录</div>`;
+    return `<table class="nav-history-table">
+      <thead><tr><th>开始时间</th><th>完成时间</th><th>日期</th><th>状态</th>
+        <th>在线产品</th><th>广告数据</th><th>精简完成</th><th>跳过</th>
+        <th>错误</th></tr></thead>
+      <tbody>${rows.map(x => `<tr>
+        <td>${escapeHtml(x.started_at || "-")}</td>
+        <td>${escapeHtml(x.finished_at || "-")}</td>
+        <td>${escapeHtml(x.day || "-")}</td>
+        <td><span class="nav-history-status ${escapeHtml(x.status || "")}">${escapeHtml(HISTORY_STATUS[x.status] || x.status || "-")}</span></td>
+        <td>${Number(x.online_count || 0)}</td>
+        <td>${escapeHtml(AD_STATUS[x.ad_data_status] || x.ad_data_status || "-")}</td>
+        <td>${Number(x.search_done || 0)}</td>
+        <td>${Number(x.search_skipped || 0)}</td>
+        <td class="nav-history-err">${escapeHtml(x.errors_json && x.errors_json !== "[]" ? x.errors_json : "-")}</td>
+      </tr>`).join("")}</tbody></table>`;
+  }
+
+  async function dcLoadLatest() {
+    dcState.latestLoading = true;
+    dcState.latestLoaded = false;
+    dcState.latestError = "";
+    dcRender();
+    try {
+      const r = await fetch("/api/daily/latest/history?limit=50");
+      const d = await r.json();
+      let rows = [];
+      if (r.status === 404) {
+        const sr = await fetch("/api/daily/latest/status");
+        const s = await sr.json();
+        if (s.running || s.startedAt) {
+          rows = [{
+            started_at: s.startedAt || "-",
+            finished_at: s.finishedAt || "-",
+            day: s.day || "-",
+            status: s.running ? "running" : "done",
+            online_count: 0,
+            ad_data_status: "",
+            active_total: s.total || 0,
+            search_done: s.done || 0,
+            search_skipped: 0,
+            errors_json: s.error || "当前任务尚未写入历史库，重启服务后历史接口生效",
+          }];
+        }
+      } else {
+        if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+        rows = d.items || [];
+      }
+      dcState.latestRows = rows;
+    } catch (e) {
+      dcState.latestRows = [];
+      dcState.latestError = e.message || String(e);
+    } finally {
+      dcState.latestLoading = false;
+      dcState.latestLoaded = true;
+    }
+    if (dcModal()) dcRender();
+  }
+
+  function dcRender() {
+    const modal = dcModal();
+    if (!modal) return;
+    const body = modal.querySelector("[data-dc-body]");
+    if (!body) return;
+    const tabs = `<div style="display:flex;gap:8px;margin-bottom:10px;">
+      <button type="button" class="la-btn ${dcState.tab === "auto" ? "la-btn-pri" : ""}" data-dc-tab="auto">自动采集</button>
+      <button type="button" class="la-btn ${dcState.tab === "latest" ? "la-btn-pri" : ""}" data-dc-tab="latest">采集记录</button>
+    </div>`;
+    let inner = "";
+    if (dcState.tab === "latest") {
+      inner = `<div class="la-toolbar"><b>采集记录</b><span class="la-sub">每次采集的时间与结果</span></div>
+        ${dcLatestHtml()}`;
+    } else {
+      const runs = dcState.records || [];
+      const recHtml = runs.length ? runs.map((run) => {
+        const rp = LA_RUN_STATUS[run.status] || [run.status || "-", ""];
+        const isRunning = run.status === "running";
+        return `<div class="la-run ${isRunning ? "open" : "collapsed"}">
+          <div class="la-run-head" style="cursor:default;display:flex;align-items:center;gap:8px;">
+            <b>批次 #${run.id}</b>${laBadge(rp[0], isRunning ? "running" : rp[1])}
+            <span class="la-sub" style="flex:1;min-width:0;">${LA_TRIGGER[run.trigger_source] || run.trigger_source || ""} · ${escapeHtml(run.started_at || "-")} ~ ${escapeHtml(run.finished_at || "进行中")} · 成功 ${Number(run.success_sets || 0)} / 失败 ${Number(run.failed_sets || 0)} / 共 ${Number(run.total_sets || 0)} 套${run.message ? " · " + escapeHtml(run.message) : ""}</span>
+            <button type="button" class="la-btn" data-dc-detail="${run.id}">详情</button>
+          </div>
+        </div>`;
+      }).join("") : `<div class="nav-history-empty" style="padding:16px;">还没有自动采集记录。</div>`;
+      inner = `<div class="la-panel" data-dc-status>${dcStatusInner()}</div>
+        <div class="la-toolbar" style="margin-top:8px;"><b>最近自动采集记录</b><span class="la-sub">点击每条记录「详情」查看实时进展与每套账号的登陆、采集、退出明细</span></div>
+        ${recHtml}`;
+    }
+    body.innerHTML = tabs + inner;
+    body.querySelectorAll("[data-dc-tab]").forEach((b) => {
+      b.onclick = () => {
+        const tab = b.dataset.dcTab;
+        if (dcState.tab === tab) return;
+        dcState.tab = tab;
+        dcRender();
+        if (tab === "latest" && !dcState.latestLoaded && !dcState.latestLoading) dcLoadLatest();
+      };
+    });
+    if (dcState.tab === "auto") {
+      body.querySelectorAll("[data-dc-detail]").forEach((btn) => {
+        btn.onclick = (ev) => {
+          ev.stopPropagation();
+          dcOpenDetail(Number(btn.dataset.dcDetail));
+        };
+      });
+    }
+    dcUpdateRunBtn();
+  }
+
+  async function dcLoadSchedule() {
+    const modal = dcModal();
+    if (!modal) return;
+    const el = modal.querySelector("[data-dc-schedule]");
+    if (!el) return;
+    try {
+      const r = await fetch("/api/daily/latest/schedule");
+      const d = await r.json();
+      const jobs = d.jobs || [];
+      if (!d.enabled) {
+        el.textContent = "定时任务：未启用";
+      } else if (jobs.length) {
+        const plan = jobs.map(j => `${j.time} ${j.label}`).join(" · ");
+        const next = jobs.map(j => j.next_run).filter(Boolean).sort()[0] || d.next_run;
+        el.innerHTML = `定时任务：${escapeHtml(plan)}<br>`
+          + `<span class="muted">下一次 ${escapeHtml(next || "-")}（失败不补偿）</span>`;
+      } else {
+        el.textContent = d.next_run
+          ? `定时任务：每天 02:00 · 下一次 ${d.next_run}（失败不补偿）`
+          : "定时任务：未启用";
+      }
+    } catch (e) {
+      el.textContent = "定时任务：状态读取失败";
+    }
+  }
+
+  async function dcLoadAuto() {
+    const modal = dcModal();
+    if (!modal) return;
+    try {
+      const [r1, r2] = await Promise.all([
+        fetch("/api/auto-collect/status"),
+        fetch("/api/auto-collect/records?limit=20"),
+      ]);
+      const st = r1.ok ? await r1.json() : {};
+      const rec = r2.ok ? await r2.json() : { runs: [] };
+      dcState.status = st || {};
+      dcState.records = rec.runs || [];
+      if (!dcState.expandedRun && dcState.records.length) {
+        dcState.expandedRun = dcState.records[0].id;
+      }
+    } catch (e) {
+      dcState.status = dcState.status || {};
+    }
+    dcRender();
+    if (dcState.status && dcState.status.running) dcStartPoll();
+  }
+
+  async function dcReload() {
+    await dcLoadSchedule();
+    if (dcState.tab === "latest") {
+      dcState.latestLoaded = false;
+      await dcLoadLatest();
+    }
+    await dcLoadAuto();
+  }
+
+  function dcStopPoll() {
+    if (dcState.pollTimer) {
+      clearInterval(dcState.pollTimer);
+      dcState.pollTimer = null;
+    }
+  }
+
+  function dcStartPoll() {
+    if (dcState.pollTimer) return;
+    dcState.pollTimer = setInterval(async () => {
+      const modal = dcModal();
+      if (!modal || !modal.classList.contains("on")) { dcStopPoll(); return; }
+      try {
+        const r = await fetch("/api/auto-collect/status");
+        const s = await r.json();
+        dcState.status = s;
+        const box = modal.querySelector("[data-dc-status]");
+        if (box) box.innerHTML = dcStatusInner();
+        dcUpdateRunBtn();
+        if (!s.running) {
+          dcStopPoll();
+          const ok = s.total > 0 && s.success_sets === s.total;
+          navToast(s.total === 0 ? (s.message || "自动采集失败")
+            : (ok ? "自动采集完成" : "自动采集完成，部分失败"), !ok);
+          await dcLoadAuto();
+        }
+      } catch (e) { /* ignore */ }
+    }, 1500);
+  }
+
+  /* ---------- 自动采集执行记录详情弹窗（实时进展） ---------- */
+  const dcDetailState = { runId: 0, timer: null, data: null, status: null, logs: [], lastLogId: 0, wasRunning: false };
+
+  function dcDetailModal() { return document.getElementById("navAutoCollectDetailModal"); }
+  function dcDetailStop() {
+    if (dcDetailState.timer) {
+      clearTimeout(dcDetailState.timer);
+      dcDetailState.timer = null;
+    }
+  }
+
+  function dcSetRowHtml(s) {
+    const sfLogout = s.login_sellfox_ok
+      ? laFlagCell(!!s.logout_sellfox_ok, s.logout_sellfox_msg)
+      : `<div>${laBadge("未执行", "")}</div>`;
+    const dxmLogout = s.login_dxm_ok
+      ? laFlagCell(!!s.logout_dxm_ok, s.logout_dxm_msg)
+      : `<div>${laBadge("未执行", "")}</div>`;
+    const sp = LA_RUN_STATUS[s.status] || [s.status || "-", ""];
+    return `<tr>
+      <td><b>${escapeHtml(s.set_name || "-")}</b><div class="la-sub">赛狐：${escapeHtml(s.sellfox_user || "-")}<br>店小秘：${escapeHtml(s.dxm_user || "-")}</div></td>
+      <td>${laFlagCell(!!s.login_sellfox_ok, s.login_sellfox_msg)}</td>
+      <td>${laFlagCell(!!s.login_dxm_ok, s.login_dxm_msg)}</td>
+      <td>${laFlagCell(!!s.sync_ok, s.sync_msg)}</td>
+      <td>${laCollectCell(s.collect_status, s.collect_msg)}</td>
+      <td>${sfLogout}${dxmLogout}</td>
+      <td>${laBadge(sp[0], sp[1])}<div class="la-sub">${escapeHtml(s.started_at || "")}<br>${escapeHtml(s.finished_at || "")}</div></td>
+    </tr>`;
+  }
+
+  function dcDetailRender() {
+    const modal = dcDetailModal();
+    if (!modal) return;
+    const runId = dcDetailState.runId;
+    const rec = dcDetailState.data || {};
+    const st = dcDetailState.status || {};
+    const stRunning = !!(st.running && Number(st.run_id) === runId);
+    const running = stRunning || rec.status === "running";
+    const curStatus = rec.status || (running ? "running" : "");
+    const rp = LA_RUN_STATUS[curStatus] || [curStatus || "-", running ? "running" : ""];
+    const title = modal.querySelector("[data-dc-detail-title]");
+    if (title) {
+      title.innerHTML = `自动采集详情 · 批次 #${runId} ${laBadge(rp[0], running ? "running" : rp[1])}`;
+    }
+    const body = modal.querySelector("[data-dc-detail-body]");
+    if (!body) return;
+    const prevLog = body.querySelector("[data-dc-log]");
+    const prevScrollTop = prevLog ? prevLog.scrollTop : 0;
+    const stickLog = !prevLog
+      || (prevLog.scrollHeight - prevLog.scrollTop - prevLog.clientHeight) <= 48;
+    const sets = rec.sets || [];
+    const done = Number(st.done || 0);
+    const total = Number(st.total || rec.total_sets || 0);
+    const pct = total ? Math.min(100, Math.max(0, Math.round(done * 100 / total))) : 0;
+    const summary = `<div class="la-panel" style="margin-bottom:10px;">
+      <div class="la-panel-head"><b>批次 #${runId}</b>${laBadge(rp[0], running ? "running" : rp[1])}</div>
+      <div class="la-hint">触发方式：${LA_TRIGGER[rec.trigger_source] || rec.trigger_source || "-"} · 开始 ${escapeHtml(rec.started_at || "-")} ~ 结束 ${escapeHtml(rec.finished_at || (running ? "进行中" : "-"))}</div>
+      <div class="la-hint">共 ${Number(rec.total_sets || total || 0)} 套 · 成功 ${Number(rec.success_sets || 0)} / 失败 ${Number(rec.failed_sets || 0)}${rec.message ? " · " + escapeHtml(rec.message) : ""}</div>
+    </div>`;
+    const live = running ? `<div class="la-panel" style="margin-bottom:10px;">
+      <div class="la-panel-head"><b>实时进展</b>${laBadge(rp[0], "running")}</div>
+      <div class="la-hint">进度 ${done}/${total} · 成功 ${Number(st.success_sets || 0)} / 失败 ${Number(st.failed_sets || 0)}${st.current ? " · 当前：" + escapeHtml(st.current) : ""}</div>
+      <div style="height:8px;background:#e4e7ec;border-radius:4px;overflow:hidden;margin-top:6px;">
+        <div style="height:100%;width:${pct}%;background:#2563eb;transition:width .3s;"></div>
+      </div>
+      ${st.message ? `<div class="la-hint" style="margin-top:4px;">${escapeHtml(st.message)}</div>` : ""}
+    </div>` : "";
+    const setTable = sets.length ? `<div class="la-table-wrap"><table class="nav-history-table la-table">
+      <thead><tr><th style="width:150px;">账号套</th><th>赛狐登录</th><th>店小秘登录</th><th>同步登录态</th><th>采集</th><th>退出</th><th style="width:120px;">结果 / 时间</th></tr></thead>
+      <tbody>${sets.map(dcSetRowHtml).join("")}</tbody></table></div>` : "";
+    const currentRow = stRunning && st.current
+      ? `<div class="la-hint" style="margin:8px 0;">${laBadge("进行中", "running")} 正在执行：${escapeHtml(st.current)}</div>`
+      : "";
+    const logs = dcDetailState.logs || [];
+    const logLines = logs.length
+      ? logs.map((x) => `<div><span style="color:#94a3b8;">[${escapeHtml(String(x.created_at || "").slice(11, 19))}]</span> ${escapeHtml(x.message || "")}</div>`).join("")
+      : `<div style="color:#94a3b8;">暂无详细日志</div>`;
+    const logHtml = `<div class="la-toolbar" style="margin-top:8px;">
+        <b>实时日志</b><span class="la-sub">${running ? "执行中，自动滚动更新" : "执行过程详细日志"} · 共 ${logs.length} 行${running ? " · 滚动到底部跟随" : ""}</span>
+      </div>
+      <div data-dc-log style="max-height:240px;overflow-y:auto;background:#0f172a;color:#d1fae5;border-radius:6px;padding:8px 10px;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;margin-bottom:10px;">${logLines}</div>`;
+    body.innerHTML = summary + live + currentRow + logHtml
+      + `<div class="la-toolbar"><b>执行明细</b><span class="la-sub">每套账号的登陆、同步登录态、采集、退出情况</span></div>`
+      + (setTable || `<div class="nav-history-empty" style="padding:14px;">${running ? "正在执行，当前账号完成后面板会自动刷新…" : "本批次没有执行账号。"}</div>`);
+    const logEl = body.querySelector("[data-dc-log]");
+    if (logEl) logEl.scrollTop = stickLog ? logEl.scrollHeight : prevScrollTop;
+  }
+
+  async function dcDetailLoad() {
+    dcDetailStop();
+    const runId = dcDetailState.runId;
+    const modal = dcDetailModal();
+    if (!modal || !modal.classList.contains("on")) return;
+    let logItems = [];
+    try {
+      const [rs, rr, rl] = await Promise.all([
+        fetch("/api/auto-collect/status"),
+        fetch("/api/auto-collect/records?limit=50"),
+        fetch(`/api/auto-collect/logs?run_id=${runId}&after_id=${Number(dcDetailState.lastLogId || 0)}&limit=1000`),
+      ]);
+      const st = rs.ok ? await rs.json() : {};
+      const rd = rr.ok ? await rr.json() : { runs: [] };
+      const ld = rl.ok ? await rl.json() : {};
+      if (dcDetailState.runId !== runId) return;
+      dcDetailState.status = st || {};
+      dcDetailState.data = (rd.runs || []).find(x => Number(x.id) === runId) || null;
+      logItems = (ld.items || []).filter((it) => Number(it.id) > Number(dcDetailState.lastLogId || 0));
+      const lastId = Math.max(Number(dcDetailState.lastLogId || 0), Number(ld.last_id || 0),
+                              ...logItems.map((it) => Number(it.id) || 0));
+      for (const it of logItems) dcDetailState.logs.push(it);
+      if (dcDetailState.logs.length > 3000) {
+        dcDetailState.logs = dcDetailState.logs.slice(-2000);
+      }
+      dcDetailState.lastLogId = lastId;
+    } catch (e) { /* 保留上次数据继续重试 */ }
+    if (dcDetailState.runId !== runId) return;
+    const st = dcDetailState.status || {};
+    const rec = dcDetailState.data || {};
+    const running = (st.running && Number(st.run_id) === runId) || rec.status === "running";
+    dcDetailRender();
+    if (running) {
+      dcDetailState.wasRunning = true;
+      dcDetailState.timer = setTimeout(() => dcDetailLoad(), 1500);
+    } else if (dcDetailState.wasRunning) {
+      // 执行刚结束: 稍后再拉一次日志, 确保收尾日志行不遗漏
+      dcDetailState.wasRunning = false;
+      dcDetailState.timer = setTimeout(() => dcDetailLoad(), 600);
+    } else if (dcModal() && dcModal().classList.contains("on")) {
+      dcLoadAuto();
+    }
+  }
+
+  async function dcOpenDetail(runId) {
+    let modal = dcDetailModal();
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "navAutoCollectDetailModal";
+      modal.className = "nav-history-modal";
+      modal.style.zIndex = "10008";
+      modal.innerHTML = `<div class="nav-history-card" style="width:min(1180px,96vw);">
+        <div class="nav-history-head">
+          <span data-dc-detail-title><b>自动采集详情</b></span>
+          <span class="muted">实时进展 · 每套账号执行明细</span>
+          <span class="sp"></span>
+          <button type="button" class="nav-history-close" data-close>关闭</button>
+        </div>
+        <div class="nav-history-body" data-dc-detail-body><div class="nav-history-empty">加载中…</div></div>
+      </div>`;
+      document.body.appendChild(modal);
+      modal.querySelector("[data-close]").onclick = () => {
+        modal.classList.remove("on");
+        dcDetailStop();
+      };
+      modal.onclick = (e) => {
+        if (e.target === modal) { modal.classList.remove("on"); dcDetailStop(); }
+      };
+    }
+    dcDetailStop();
+    dcDetailState.runId = Number(runId);
+    dcDetailState.data = null;
+    dcDetailState.status = null;
+    dcDetailState.logs = [];
+    dcDetailState.lastLogId = 0;
+    dcDetailState.wasRunning = false;
+    modal.classList.add("on");
+    const body = modal.querySelector("[data-dc-detail-body]");
+    if (body) body.innerHTML = `<div class="nav-history-empty">加载中…</div>`;
+    await dcDetailLoad();
+  }
+
+  async function dcRunNow() {
+    if (!confirm("将按所有已启用的登陆账号配置，逐套执行 1-5 步：\n打开登录页 → 模拟登录 → 同步登录态 → 采集 → 接口退出。\n\n继续？")) return;
+    const modal = dcModal();
+    const btn = modal && modal.querySelector("[data-dc-run]");
+    if (btn) { btn.disabled = true; btn.textContent = "启动中…"; }
+    try {
+      const r = await fetch("/api/auto-collect/run", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      navToast(`自动采集已启动：批次 #${d.run_id}，共 ${d.total_sets} 套`);
+      await dcLoadAuto();
+      dcStartPoll();
+      if (d.run_id) await dcOpenDetail(Number(d.run_id));
+    } catch (e) {
+      dcUpdateRunBtn();
+      navToast("自动采集启动失败：" + (e.message || e), true);
+    }
+  }
+
+  async function openDataCollectView() {
+    let modal = dcModal();
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "navDataCollectModal";
+      modal.className = "nav-history-modal";
+      modal.innerHTML = `<div class="nav-history-card" style="width:min(1180px,96vw);">
+        <div class="nav-history-head"><b>数据采集</b>
+          <span class="muted">按启用账号组合逐套自动采集；查看自动采集状态与采集记录</span>
+          <span class="sp"></span>
+          <button type="button" class="la-btn la-btn-pri" data-dc-run>立即自动采集</button>
+          <button type="button" class="la-btn" data-dc-refresh>刷新</button>
+          <button type="button" class="nav-history-close" data-close>关闭</button>
+        </div>
+        <div class="nav-history-body">
+          <div class="sys-note" data-dc-schedule style="margin:0 0 8px;">定时任务：读取中…</div>
+          <div data-dc-body><div class="nav-history-empty">加载中…</div></div>
+        </div>
+      </div>`;
+      document.body.appendChild(modal);
+      modal.querySelector("[data-close]").onclick = () => { modal.classList.remove("on"); dcStopPoll(); };
+      modal.onclick = (e) => { if (e.target === modal) { modal.classList.remove("on"); dcStopPoll(); } };
+      modal.querySelector("[data-dc-refresh]").onclick = () => dcReload();
+      modal.querySelector("[data-dc-run]").onclick = () => dcRunNow();
+    }
+    modal.classList.add("on");
+    await dcLoadSchedule();
+    await dcLoadAuto();
+    if (dcState.tab === "latest" && !dcState.latestLoaded) await dcLoadLatest();
   }
 
   if (document.readyState === "loading") {

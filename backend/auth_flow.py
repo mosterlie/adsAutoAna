@@ -517,8 +517,16 @@ def _already_logged_in(site: str, page: _Page) -> bool:
 
 
 def login_site(site: str, account: str, password: str,
-               max_attempts: int = 8, timeout: float = 8) -> Dict[str, Any]:
+               max_attempts: int = 8, timeout: float = 8,
+               progress: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
     """在 9222 页面里模拟登录单个站点；图形验证码走 OCR 自动识别并重试"""
+    def _emit(msg: str) -> None:
+        if progress:
+            try:
+                progress(msg)
+            except Exception:       # noqa: BLE001
+                pass
+
     if not account or not password:
         raise ValueError(f"{SITE_LABELS[site]} 缺少账号或密码")
     if not _wait_login_ready(site, timeout=20):
@@ -530,26 +538,33 @@ def login_site(site: str, account: str, password: str,
     last_err = ""
     with _Page(tab["webSocketDebuggerUrl"]) as page:
         if _already_logged_in(site, page):
+            _emit("页面已是登录态，跳过登录")
             return {"ok": True, "already": True, "url": str(page.eval("location.href")),
                     "attempts": 0}
         prev_src = ""
         for attempt in range(1, max_attempts + 1):
+            _emit(f"第 {attempt}/{max_attempts} 次：读取验证码图片…")
             src, data_url = _loaded_img_data(page, captcha_selector,
                                              prev_src=prev_src, timeout=5)
             prev_src = src
             code = _ocr_captcha(data_url)
             if not code:
                 last_err = "验证码 OCR 结果为空"
+                _emit(f"第 {attempt}/{max_attempts} 次：验证码识别为空，换图重试")
                 time.sleep(0.6)
                 continue
+            _emit(f"第 {attempt}/{max_attempts} 次：验证码识别成功，填写表单并提交…")
             filled = _fill_and_submit(site, page, account, password, code)
             if filled != "ok":
                 raise RuntimeError(f"{SITE_LABELS[site]} 填写登录表单失败: {filled}")
+            _emit(f"第 {attempt}/{max_attempts} 次：等待登录结果跳转…")
             outcome = _login_outcome(site, page, timeout=timeout)
             if outcome.get("ok"):
+                _emit(f"第 {attempt} 次登录成功")
                 return {"ok": True, "already": False, "url": outcome.get("url"),
                         "attempts": attempt}
             last_err = str(outcome.get("error") or "登录未跳转")
+            _emit(f"第 {attempt}/{max_attempts} 次登录未通过：{last_err[:120]}")
             # 登录失败后站点会刷新验证码（src 变化），下一轮等待新图加载
             time.sleep(0.8)
     raise RuntimeError(f"{SITE_LABELS[site]} 登录失败（已重试 {max_attempts} 次）: {last_err}")
@@ -584,7 +599,8 @@ def get_login_context() -> Dict[str, Any]:
     return ctx
 
 
-def collect_data(collector: Optional[Callable[[Dict[str, Any]], Any]] = None) -> Dict[str, Any]:
+def collect_data(collector: Optional[Callable[[Dict[str, Any]], Any]] = None,
+                 progress: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
     """步骤 4: 数据采集入口
 
     默认（collector=None）执行 backend.collect_tasks.run_collect_tasks：
@@ -604,8 +620,9 @@ def collect_data(collector: Optional[Callable[[Dict[str, Any]], Any]] = None) ->
     }
     if collector is None:
         from backend.collect_tasks import run_collect_tasks
-        collector = run_collect_tasks
-    result = collector(ctx)
+        result = run_collect_tasks(ctx, progress=progress)
+    else:
+        result = collector(ctx)
     ok = True
     detail = "采集完成"
     if isinstance(result, dict):
@@ -768,10 +785,28 @@ def _load_collector(spec: str) -> Callable[[Dict[str, Any]], Any]:
 def run_flow(sellfox_user: str, sellfox_pass: str,
              dxm_user: str, dxm_pass: str,
              collector: Optional[Callable[[Dict[str, Any]], Any]] = None,
-             label: str = "") -> Dict[str, Any]:
-    """按 1→5 顺序执行完整流程；collector 为步骤 4 预留的采集回调"""
+             label: str = "",
+             progress: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
+    """按 1→5 顺序执行完整流程；collector 为步骤 4 预留的采集回调
+
+    progress: 可选进度回调 progress(msg)，用于输出每一步/每次验证码尝试的实时日志。
+    """
+    def emit(msg: str) -> None:
+        if progress:
+            try:
+                progress(msg)
+            except Exception:       # noqa: BLE001
+                pass
+
     result: Dict[str, Any] = {"ok": False, "steps": {}}
+    emit("① 打开 9222 登录页（清理旧 Cookie / 缓存 / 站点存储）…")
     result["steps"]["open"] = open_login_pages(fresh=True)
+    open_res = result["steps"]["open"] or {}
+    if open_res.get("ok"):
+        emit(f"① 登录页已就绪（清旧 Cookie {int(open_res.get('cookies_cleared') or 0)} 项"
+             f" / 关闭旧标签 {int(open_res.get('tabs_closed') or 0)} 个）")
+    else:
+        emit("① 登录页打开后未完全就绪，继续尝试登录…")
 
     creds = {
         "sellfox": (sellfox_user, sellfox_pass),
@@ -782,21 +817,31 @@ def run_flow(sellfox_user: str, sellfox_pass: str,
     login_res: Dict[str, Any] = {}
     try:
         for site, (account, password) in creds.items():
+            site_label = SITE_LABELS.get(site, site)
+            emit(f"② 登录{site_label}（账号：{account or '-'}）…")
             try:
-                login_res[site] = login_site(site, account, password)
+                login_res[site] = login_site(
+                    site, account, password,
+                    progress=lambda m, _l=site_label: emit(f"   {_l}：{m}"))
                 if login_res[site].get("ok"):
                     logged_sites.append(site)
+                    emit(f"② {site_label} 登录成功")
+                else:
+                    emit(f"② {site_label} 登录未成功")
             except Exception as exc:        # noqa: BLE001
                 login_res[site] = {"ok": False, "error": str(exc)}
+                emit(f"② {site_label} 登录失败：{str(exc)[:200]}")
         result["steps"]["login"] = login_res
 
         if logged_sites:
+            emit("③ 同步登录态（保存两站登录 Cookie 并设为默认账号）…")
             sync_res = sync_login_states(label)
             result["steps"]["sync"] = sync_res
             # 本次登录成功的站点设为默认账号，确保步骤 4 采集拿到的就是本次登录态
             from backend.cookies import set_default_account
             for item in sync_res.get("sites") or []:
                 site = str(item.get("key") or "")
+                site_label = SITE_LABELS.get(site, site)
                 acc_key = str((item.get("account") or {}).get("key") or "")
                 if item.get("saved") and site in logged_sites and acc_key:
                     synced_keys[site] = acc_key
@@ -804,22 +849,39 @@ def run_flow(sellfox_user: str, sellfox_pass: str,
                         set_default_account(site, acc_key)
                     except Exception:       # noqa: BLE001
                         pass
+                if item.get("saved"):
+                    acc = item.get("account") or {}
+                    emit(f"③ {site_label} 登录态已保存（{acc.get('label') or '-'}，"
+                         f"{int(item.get('count') or 0)} 项）")
+                else:
+                    emit(f"③ {site_label} 登录态未保存：{item.get('error') or '未登录'}")
         else:
             result["steps"]["sync"] = {"saved": False, "sites": [],
                                        "error": "两站均未登录成功"}
+            emit("③ 两站均未登录成功，跳过同步登录态")
 
         if logged_sites:
-            result["steps"]["collect"] = collect_data(collector)
+            emit("④ 开始数据采集（每日最新采集 + ERP 每日自动同步）…")
+            collect_result = collect_data(collector, progress=emit)
+            result["steps"]["collect"] = collect_result
+            emit(f"④ 数据采集结束：{str(collect_result.get('detail') or collect_result.get('status') or '')[:400]}")
         else:
             result["steps"]["collect"] = {"status": "skipped",
                                           "detail": "登录未成功，跳过采集"}
+            emit("④ 登录未成功，跳过数据采集")
     finally:
         logout_res: Dict[str, Any] = {}
         for site in logged_sites:
+            site_label = SITE_LABELS.get(site, site)
+            emit(f"⑤ 退出登录{site_label}（调用退出接口 + 清理登录态）…")
             try:
                 logout_res[site] = logout_site(
                     site, clear_browser=True, key=synced_keys.get(site),
                     forget=True)
+                if (logout_res[site] or {}).get("ok"):
+                    emit(f"⑤ {site_label} 已退出并清理本地登录态")
+                else:
+                    emit(f"⑤ {site_label} 退出结果异常：{str((logout_res[site] or {}).get('message') or '')[:160]}")
             except Exception as exc:        # noqa: BLE001
                 # 同步失败没有保存态时，至少把浏览器侧登录清理掉
                 try:
@@ -828,8 +890,10 @@ def run_flow(sellfox_user: str, sellfox_pass: str,
                     pass
                 logout_res[site] = {"ok": False, "site": site,
                                     "label": SITE_LABELS[site], "error": str(exc)}
+                emit(f"⑤ {site_label} 退出失败：{str(exc)[:200]}")
         if not logged_sites:
             logout_res["detail"] = "没有本次新登录的站点需要退出"
+            emit("⑤ 没有本次新登录的站点需要退出")
         result["steps"]["logout"] = logout_res
 
     login_ok = all((result["steps"]["login"].get(s) or {}).get("ok")

@@ -892,8 +892,10 @@ $("fSearchMode").onchange = (e) => { state.searchMode = e.target.value; state.pa
 $("fStart").onchange = () => { state.page = 1; loadAll(); };
 $("fEnd").onchange = () => { state.page = 1; loadAll(); };
 $("btnRefresh").onclick = () => loadAll();
-$("btnLatest").onclick = startLatestRefresh;
-$("btnSyncCookie").onclick = syncCookies;
+const _btnLatest = $("btnLatest");
+if (_btnLatest) _btnLatest.onclick = startLatestRefresh;
+const _btnSyncCookie = $("btnSyncCookie");
+if (_btnSyncCookie) _btnSyncCookie.onclick = syncCookies;
 $("btnExport").onclick = exportCsv;
 $("pageSize").onchange = (e) => { state.pageSize = +e.target.value; state.page = 1; loadRecords(); };
 $("prevPage").onclick = () => { if (state.page > 1) { state.page--; loadRecords(); } };

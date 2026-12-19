@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import sys
 import time
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 import config
 
@@ -24,10 +24,38 @@ LATEST_NAME = "每日最新采集"
 ERP_SYNC_NAME = "ERP每日自动同步"
 
 
-def _run_daily_latest_once() -> Dict[str, Any]:
+def _emit(progress: Optional[Callable[[str], Any]], msg: str) -> None:
+    if progress:
+        try:
+            progress(msg)
+        except Exception:               # noqa: BLE001
+            pass
+
+
+def _flush_latest_progress(progress, state: Dict[str, Any], last_seq: int) -> int:
+    """把每日最新采集新产生的进度逐条回传 (按 seq 去重, 支持列表截断)"""
+    for item in list(state.get("progress") or []):
+        try:
+            seq = int(item.get("seq") or 0)
+        except (TypeError, ValueError):
+            seq = 0
+        if seq and seq <= last_seq:
+            continue
+        if seq:
+            last_seq = seq
+        t = str(item.get("time") or "").strip()
+        msg = str(item.get("message") or "").strip()
+        detail = str(item.get("detail") or "").strip()
+        if msg:
+            _emit(progress, f"[最新采集] {t} {msg}" + (f" · {detail}" if detail else ""))
+    return last_seq
+
+
+def _run_daily_latest_once(progress=None) -> Dict[str, Any]:
     """执行一次完整的「采集最新」并等待结束，返回落库批次结果"""
     from backend import ads_store, daily_probe_api as dpa
 
+    _emit(progress, f"开始「{LATEST_NAME}」…")
     try:
         started = dpa.latest_start()
     except Exception as exc:        # noqa: BLE001  包含 409 正在运行
@@ -35,9 +63,13 @@ def _run_daily_latest_once() -> Dict[str, Any]:
         raise RuntimeError(f"启动{LATEST_NAME}失败：{detail[:240]}") from exc
     state = (started or {}).get("state") or {}
     run_id = int(state.get("runId") or dpa.LATEST_STATE.get("runId") or 0)
-    # 等待该批次结束（latest_start 在后台线程跑 _run_latest_refresh）
+    _emit(progress, f"「{LATEST_NAME}」已启动（批次 #{run_id or '-'}）")
+    # 等待该批次结束（latest_start 在后台线程跑 _run_latest_refresh），实时转发其进度日志
+    last_seq = 0
     while dpa.LATEST_STATE.get("running"):
-        time.sleep(1.0)
+        last_seq = _flush_latest_progress(progress, dpa.LATEST_STATE, last_seq)
+        time.sleep(0.6)
+    last_seq = _flush_latest_progress(progress, dpa.LATEST_STATE, last_seq)
     # 状态先置 running=False，随后才写库；轮询 DB 直到该批次落盘完成
     row: Dict[str, Any] = {}
     deadline = time.time() + 20
@@ -71,8 +103,8 @@ def _run_daily_latest_once() -> Dict[str, Any]:
     return row
 
 
-def run_daily_latest_task() -> Dict[str, Any]:
-    row = _run_daily_latest_once()
+def run_daily_latest_task(progress=None) -> Dict[str, Any]:
+    row = _run_daily_latest_once(progress)
     errors: List[str] = []
     try:
         import json
@@ -95,6 +127,7 @@ def run_daily_latest_task() -> Dict[str, Any]:
     if errors:
         parts.append("错误：" + "；".join(errors))
     detail = "；".join(parts)[:500]
+    _emit(progress, f"「{LATEST_NAME}」结果：{detail}")
     compact = {k: row.get(k) for k in (
         "id", "day", "status", "online_count", "ad_data_status",
         "active_total", "search_done", "search_skipped", "started_at",
@@ -119,12 +152,15 @@ def _erp_module():
     return OrderDailySyncService
 
 
-def run_erp_daily_sync_task() -> Dict[str, Any]:
+def run_erp_daily_sync_task(progress=None) -> Dict[str, Any]:
     svc = _erp_module()
-    res = svc.run(trigger="auto_collect")
+    _emit(progress, f"开始「{ERP_SYNC_NAME}」（妙手订单同步 → 履约落库 → 轨迹 → 发货文档 → 邮件）…")
+    on_prog = (lambda m: _emit(progress, f"[ERP] {m}")) if progress else None
+    res = svc.run(trigger="auto_collect", on_progress=on_prog)
     if not isinstance(res, dict):
         res = {"ok": False, "error": "ERP 每日同步返回异常"}
     if res.get("skipped"):
+        _emit(progress, f"「{ERP_SYNC_NAME}」跳过：{res.get('msg') or '已有同步任务在运行'}")
         return {
             "key": "erp_daily_sync",
             "name": ERP_SYNC_NAME,
@@ -157,6 +193,7 @@ def run_erp_daily_sync_task() -> Dict[str, Any]:
     if res.get("error"):
         parts.append(f"错误：{res.get('error')}")
     detail = f"近 {res.get('days') or '-'} 天；" + "；".join(parts)
+    _emit(progress, f"「{ERP_SYNC_NAME}」结果：{detail[:450]}")
     compact = {
         "ok": ok,
         "trigger": res.get("trigger") or "",
@@ -175,21 +212,27 @@ def run_erp_daily_sync_task() -> Dict[str, Any]:
     }
 
 
-def run_collect_tasks(ctx: Dict[str, Any] = None) -> Dict[str, Any]:
-    """步骤 4 统一采集入口（ctx 为 auth_flow.get_login_context() 上下文，可为空）"""
+def run_collect_tasks(ctx: Dict[str, Any] = None, progress=None) -> Dict[str, Any]:
+    """步骤 4 统一采集入口（ctx 为 auth_flow.get_login_context() 上下文，可为空）
+
+    progress: 可选进度回调，逐条回传两项采集任务的实时进展日志。
+    """
     tasks: List[Dict[str, Any]] = []
     for fn in (run_daily_latest_task, run_erp_daily_sync_task):
         try:
-            tasks.append(fn())
+            tasks.append(fn(progress))
         except Exception as exc:      # noqa: BLE001
             name = LATEST_NAME if fn is run_daily_latest_task else ERP_SYNC_NAME
             key = "daily_latest" if fn is run_daily_latest_task else "erp_daily_sync"
+            detail = f"{type(exc).__name__}: {str(exc)[:300]}"
+            _emit(progress, f"「{name}」执行异常：{detail}")
             tasks.append({
                 "key": key, "name": name, "ok": False, "status": "failed",
-                "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
+                "detail": detail,
             })
     ok = all(bool(t.get("ok")) for t in tasks)
     detail = "；".join(
         f"{t.get('name')}：{'成功' if t.get('ok') else '失败'}（{t.get('detail')}）"
         for t in tasks)
+    _emit(progress, f"采集任务汇总：{detail[:500]}")
     return {"ok": ok, "detail": detail[:800], "tasks": tasks}

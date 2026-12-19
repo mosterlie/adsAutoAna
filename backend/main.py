@@ -30,6 +30,7 @@ from backend.auto_collect import router as auto_collect_router  # noqa: E402
 from backend.campaign_probe_api import router as probe_router  # noqa: E402
 from backend.daily_probe_api import router as daily_router  # noqa: E402
 from backend.login_accounts import router as login_accounts_router  # noqa: E402
+from backend.quick_login import router as quick_login_router      # noqa: E402
 
 FRONTEND_DIR = os.path.join(config.BASE_DIR, "frontend")
 
@@ -49,6 +50,7 @@ def _start_daily_scheduler() -> None:
 
 app.include_router(router)
 app.include_router(login_accounts_router)  # 登陆账号配置（多套/启停）
+app.include_router(quick_login_router)     # 9222 选账号自动登录并同步登录态
 app.include_router(auto_collect_router)    # 自动采集执行与记录
 app.include_router(ad_creator_router)      # 广告创建(自 autoAds 平移)
 app.include_router(ads_fact_router)        # 广告产品级分时查询
