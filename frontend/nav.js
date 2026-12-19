@@ -5,9 +5,9 @@
  */
 (function () {
   const MENU = [
-    { key: "table", label: "广告活动", href: "/" },
-    { key: "product", label: "产品视角", href: "/?view=product" },
-    { key: "online", label: "在线产品", href: "/?view=online" },
+    { key: "table", label: "广告活动", href: "/adsauto/" },
+    { key: "product", label: "产品视角", href: "/adsauto/?view=product" },
+    { key: "online", label: "在线产品", href: "/adsauto/?view=online" },
     { key: "daily", label: "广告数据", href: "/static/daily-probe.html" },
     { key: "analysis", label: "活动分析", href: "/campaign-analysis" },
     { key: "rank", label: "搜索词排名", href: "/rank-monitor" },
@@ -17,7 +17,9 @@
   ];
 
   function activeKey() {
-    const path = location.pathname.replace(/\/+$/, "") || "/";
+    // 同端口合并后广告首页在 /adsauto/, 归一化成 "/" 再匹配下方逻辑
+    let path = location.pathname.replace(/\/+$/, "") || "/";
+    if (path === "/adsauto" || path === "/adsauto/index.html") path = "/";
     // 从系统管理打开配置时，保持一级菜单为「系统管理」。
     if (new URLSearchParams(location.search).get("openConfig") === "1") return "system";
     if (path === "/agent") return "agent";
@@ -43,7 +45,7 @@
       el.style.cursor = "pointer";
       el.title = "打开履约中心";
       el.addEventListener("click", () => {
-        window.open("http://127.0.0.1:8000/fulfillment", "_blank", "noopener");
+        window.open("/fulfillment", "_blank", "noopener");
       });
     });
   }
@@ -73,7 +75,7 @@
       btn.style.whiteSpace = "nowrap";
       btn.addEventListener("click", () => {
         if (btn.dataset.action === "system") { openSystemMenu(); return; }
-        const href = btn.dataset.href || "/";
+        const href = btn.dataset.href || "/adsauto/";
         if (href === location.pathname + location.search) return;
         location.href = href;
       });
@@ -301,7 +303,7 @@
             // 首页已有配置弹窗：原地打开，不再跳转导致一级菜单回到第一个。
             const cfg = document.getElementById("btnAiConfig");
             if (cfg) { modal.classList.remove("on"); cfg.click(); }
-            else location.href = "/?view=table&openConfig=1";
+            else location.href = "/adsauto/?view=table&openConfig=1";
             return;
           }
           if (act === "api") { window.open("/static/api-docs.html", "_blank", "noopener"); return; }

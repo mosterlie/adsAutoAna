@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, List
 
 from backend.ads_ops import registry
@@ -210,7 +211,8 @@ def build_manifest() -> Dict[str, Any]:
     return {
         "version": "1.0",
         "transport": "http",
-        "base_url": "http://127.0.0.1:8320",
+        "base_url": (os.environ.get("ADS_TOOL_BASE_URL")
+                     or f"http://127.0.0.1:{os.environ.get('SERVER_PORT') or 8000}"),
         "tools": [
             {
                 "name": "ads_action_catalog",

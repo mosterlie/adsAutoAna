@@ -3854,7 +3854,7 @@ function exportRbCsv(rows) {
 async function loadSettings() {
   $("stMsg").textContent = "加载中…";
   try {
-    const d = await api("/api/settings");
+    const d = await api("/adsauto/api/settings");
     const fill = (sel, list, cur) => {
       sel.innerHTML = (list.length ? list : [cur]).map((m) =>
         `<option value="${esc(m)}" ${m === cur ? "selected" : ""}>${esc(m)}</option>`).join("");
@@ -3874,7 +3874,7 @@ async function loadSettings() {
 $("stSave").onclick = async () => {
   $("stMsg").textContent = "保存中…";
   try {
-    await api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    await api("/adsauto/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
       wb_model: $("stWbModel").value,
       wb_vision_model: $("stWbVisionModel").value,
       ollama_model: $("stOlModel").value,
