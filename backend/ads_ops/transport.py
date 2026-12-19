@@ -38,8 +38,8 @@ class SellfoxTransport:
         self.timeout = timeout
         self.retries = max(0, int(retries))
         self.session = requests.Session()
-        if not self.cookies:
-            raise AuthError("未找到赛狐登录 Cookie，请先同步登录态")
+        # 注意：不在这里抛 AuthError。服务启动时可能尚未登录(或自动采集退出后已清空登录态)，
+        # 若构造时抛错会导致整个 FastAPI 在 import 阶段就起不来；实际发请求时再校验。
 
     def _url(self, gateway: str, path: str) -> str:
         if str(path).startswith("http"):
@@ -51,6 +51,10 @@ class SellfoxTransport:
     def request(self, gateway: str, path: str, payload: Dict[str, Any],
                 *, encoding: str = "json", retry: bool = True,
                 timeout: Optional[int] = None) -> Dict[str, Any]:
+        if not self.cookies:
+            self.cookies = load_cookies() or None
+        if not self.cookies:
+            raise AuthError("未找到赛狐登录 Cookie，请先同步登录态")
         url = self._url(gateway, path)
         headers = _headers("application/x-www-form-urlencoded"
                            if encoding == "form" else "application/json")

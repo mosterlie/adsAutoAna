@@ -2,9 +2,9 @@
 """每日定时任务。
 
 规则：
-- 01:30 打开 9222 调试 Chrome（未运行则拉起，已运行则复用并补开站点页）。
-- 01:40 同步登录态（从调试 Chrome 读赛狐 / 店小秘 Cookie 写库）。
-- 02:00 触发「采集最新」。
+- 02:00 触发「自动采集」：按系统管理 → 登陆账号配置里启用的每一套账号，
+  逐套完成 1-5 步（打开登录页 → 模拟登录 → 同步登录态 → 采集 → 接口退出），
+  每套的登陆/采集/退出情况都落库记录。
 - 服务启动时只计算下一次时间，不补跑当天已经错过的任务。
 - 触发失败、任务正在运行、执行异常：只记录，不重试、不补偿。
 """
@@ -24,9 +24,7 @@ _LAST_RESULT: str = ""
 
 # 每天固定时刻执行的任务；同一天内按时间顺序执行。
 JOBS: List[Dict[str, Any]] = [
-    {"key": "browser", "label": "打开9222", "hour": 1, "minute": 30},
-    {"key": "cookie_sync", "label": "同步登录态", "hour": 1, "minute": 40},
-    {"key": "latest", "label": "采集最新", "hour": 2, "minute": 0},
+    {"key": "auto_collect", "label": "自动采集", "hour": 2, "minute": 0},
 ]
 
 _JOB_STATE: Dict[str, Dict[str, Any]] = {
@@ -61,31 +59,12 @@ def next_run_at(now: Optional[datetime] = None) -> datetime:
 def _run_job(job: Dict[str, Any]) -> str:
     """执行单个任务，返回结果描述；异常向上抛由调用方记录。"""
     key = job["key"]
-    if key == "browser":
-        from backend.cookies import open_debug_browser
-        res = open_debug_browser()
+    if key == "auto_collect":
+        from backend.auto_collect import start_auto_collect
+        res = start_auto_collect(trigger="schedule")
         if not res.get("ok"):
-            raise RuntimeError(res.get("message") or "调试 Chrome 未就绪")
-        return str(res.get("message") or "调试 Chrome 已就绪")
-
-    if key == "cookie_sync":
-        from backend.api import sync_cookies
-        res = sync_cookies(None)
-        sites = res.get("sites") or []
-        brief = " / ".join(
-            f"{s.get('label') or s.get('key')} {s.get('count') or 0} 项"
-            if s.get("saved") else
-            f"{s.get('label') or s.get('key')}失败（{s.get('error') or '未知'}）"
-            for s in sites)
-        if not res.get("saved"):
-            raise RuntimeError(brief or "没有读到可用的登录态")
-        return brief
-
-    if key == "latest":
-        from backend.daily_probe_api import latest_start
-        latest_start()
-        return "started"
-
+            raise RuntimeError(res.get("error") or "自动采集启动失败")
+        return f"已启动 run_id={res.get('run_id')}，启用账号 {res.get('total_sets')} 套"
     raise RuntimeError(f"未知任务 {key}")
 
 

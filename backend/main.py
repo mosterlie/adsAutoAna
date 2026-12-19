@@ -26,8 +26,10 @@ from backend.ads_ops.api import router as ads_actions_router  # noqa: E402
 from backend.ads_ops.query_api import router as ads_query_router  # noqa: E402
 from backend.agent.api import router as agent_router  # noqa: E402
 from backend.api import router                    # noqa: E402
+from backend.auto_collect import router as auto_collect_router  # noqa: E402
 from backend.campaign_probe_api import router as probe_router  # noqa: E402
 from backend.daily_probe_api import router as daily_router  # noqa: E402
+from backend.login_accounts import router as login_accounts_router  # noqa: E402
 
 FRONTEND_DIR = os.path.join(config.BASE_DIR, "frontend")
 
@@ -40,12 +42,14 @@ db.init_db()
 
 @app.on_event("startup")
 def _start_daily_scheduler() -> None:
-    """每天 01:30 打开 9222 → 01:40 同步登录态 → 02:00 采集最新；失败不补偿。"""
+    """每天 02:00 自动采集：按启用的登陆账号配置逐套完成 1-5 步；失败不补偿。"""
     from backend.scheduler import start_scheduler
     start_scheduler()
 
 
 app.include_router(router)
+app.include_router(login_accounts_router)  # 登陆账号配置（多套/启停）
+app.include_router(auto_collect_router)    # 自动采集执行与记录
 app.include_router(ad_creator_router)      # 广告创建(自 autoAds 平移)
 app.include_router(ads_fact_router)        # 广告产品级分时查询
 app.include_router(probe_router)           # 活动全量取数（各层级）

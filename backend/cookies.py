@@ -255,6 +255,12 @@ def _dxm_write(accounts: List[Dict[str, Any]], default: str) -> str:
             values["dxm_http_cookie_at"] = str(int(datetime.now().timestamp()))
         values["dxm_http_cookie"] = default_acc.get("cookie") or ""
         values["dxm_http_ua"] = default_acc.get("ua") or ""
+    else:
+        # 没有默认账号(例如删掉最后一个/退出后清理)时同步清空旧单值键,
+        # 否则 _dxm_state 会回退读到残留的旧 Cookie, 重新冒出"默认"账号。
+        values["dxm_http_cookie"] = ""
+        values["dxm_http_cookie_at"] = ""
+        values["dxm_http_ua"] = ""
     return _erp_write(values)
 
 

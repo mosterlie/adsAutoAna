@@ -272,6 +272,9 @@
             <button type="button" class="sys-card" data-sys="accounts">
               <b>登录态账号</b><span>赛狐 / 店小秘 Cookie 与默认账号</span>
             </button>
+            <button type="button" class="sys-card" data-sys="loginaccounts">
+              <b>登陆账号配置</b><span>多套赛狐 / 店小秘账号密码，启用后自动采集逐套执行</span>
+            </button>
             <button type="button" class="sys-card" data-sys="history">
               <b>采集记录</b><span>查看每次采集的时间与结果</span>
             </button>
@@ -305,6 +308,7 @@
           modal.classList.remove("on");
           if (act === "accounts") openCookieView();
           if (act === "history") openLatestHistory();
+          if (act === "loginaccounts") openLoginAccountsView();
         };
       });
     }
@@ -658,6 +662,376 @@
       };
     });
     bindCopyDebug(body);
+  }
+
+  /* ================= 系统管理 → 登陆账号配置 ================= */
+  const LA_COLLECT_LABEL = {
+    success: ["采集成功", "done"],
+    reserved: ["已预留(待定)", "partial"],
+    skipped: ["跳过", "partial"],
+    failed: ["采集失败", "failed"],
+  };
+  const LA_RUN_STATUS = {
+    running: ["执行中", "running"],
+    success: ["成功", "done"],
+    partial: ["部分成功", "partial"],
+    failed: ["失败", "failed"],
+  };
+  const LA_TRIGGER = { schedule: "定时自动", manual: "手动触发", cli: "命令行" };
+  const laState = {
+    items: [], records: [], status: null,
+    editing: null, pollTimer: null, expandedRun: null,
+  };
+
+  function laBadge(text, cls) {
+    return `<span class="nav-history-status ${cls || ""}">${escapeHtml(text)}</span>`;
+  }
+  function laMsg(text) {
+    const s = String(text == null ? "" : text);
+    if (!s) return "";
+    return `<div class="la-msg" title="${escapeHtml(s)}">${escapeHtml(s)}</div>`;
+  }
+  function laFlagCell(ok, msg, okText, failText) {
+    return `<div>${laBadge(ok ? (okText || "成功") : (failText || "失败"), ok ? "done" : "failed")}</div>${laMsg(msg)}`;
+  }
+  function laCollectCell(status, msg) {
+    const pair = LA_COLLECT_LABEL[status] || [status || "未执行", ""];
+    return `<div>${laBadge(pair[0], pair[1])}</div>${laMsg(msg)}`;
+  }
+  function laStateStatus(s) {
+    if (!s || !s.run_id) return ["未执行", ""];
+    if (s.running) return ["执行中", "running"];
+    if (!s.total) return ["失败", "failed"];
+    if (s.success_sets === s.total) return ["成功", "done"];
+    if (s.success_sets > 0) return ["部分成功", "partial"];
+    return ["失败", "failed"];
+  }
+  function laStatusInner() {
+    const s = laState.status || {};
+    const pair = laStateStatus(s);
+    const brief = s.run_id
+      ? `批次 #${s.run_id} · ${LA_TRIGGER[s.trigger_source] || s.trigger_source || ""} · `
+        + `${escapeHtml(s.started_at || "-")} ~ ${escapeHtml(s.finished_at || "进行中")}`
+        + ` · 进度 ${Number(s.done || 0)}/${Number(s.total || 0)}`
+        + ` · 成功 ${Number(s.success_sets || 0)} / 失败 ${Number(s.failed_sets || 0)}`
+      : "尚未执行过自动采集";
+    const extra = [];
+    if (s.current) extra.push(`当前：${escapeHtml(s.current)}`);
+    if (s.message) extra.push(escapeHtml(s.message));
+    return `<div class="la-panel-head"><b>自动采集状态</b>${laBadge(pair[0], pair[1])}</div>`
+      + `<div class="la-hint">${brief}</div>`
+      + (extra.length ? `<div class="la-hint">${extra.join(" · ")}</div>` : "");
+  }
+  function laUpdateStatusDom() {
+    const modal = document.getElementById("navLoginAccountModal");
+    if (!modal) return;
+    const box = modal.querySelector("[data-la-status]");
+    if (box) box.innerHTML = laStatusInner();
+    const runBtn = modal.querySelector("[data-la-run]");
+    if (runBtn) {
+      const running = !!(laState.status && laState.status.running);
+      runBtn.disabled = running;
+      runBtn.textContent = running ? "自动采集中…" : "立即自动采集";
+    }
+  }
+  function laFormHtml(ed) {
+    const isNew = !ed.id;
+    const checked = ed.enabled === false ? "" : "checked";
+    return `<div class="la-form" data-la-form>
+      <div class="la-field"><label>备注名称</label><input type="text" data-la-f="name" maxlength="60" placeholder="例如：店铺A（可选）" value="${escapeHtml(ed.name || "")}"></div>
+      <div class="la-field"><label>状态</label><label class="la-chk"><input type="checkbox" data-la-f="enabled" ${checked}> 启用（参与自动采集）</label></div>
+      <div class="la-field"><label>赛狐账号</label><input type="text" data-la-f="sellfox_user" autocomplete="off" placeholder="手机号 / 用户名" value="${escapeHtml(ed.sellfox_user || "")}"></div>
+      <div class="la-field"><label>赛狐密码</label><input type="password" data-la-f="sellfox_pass" autocomplete="new-password" placeholder="请输入密码" value="${escapeHtml(ed.sellfox_pass || "")}"></div>
+      <div class="la-field"><label>店小秘账号</label><input type="text" data-la-f="dxm_user" autocomplete="off" placeholder="请输入用户名" value="${escapeHtml(ed.dxm_user || "")}"></div>
+      <div class="la-field"><label>店小秘密码</label><input type="password" data-la-f="dxm_pass" autocomplete="new-password" placeholder="请输入密码" value="${escapeHtml(ed.dxm_pass || "")}"></div>
+      <div class="la-form-foot">
+        <button type="button" class="la-btn la-btn-pri" data-la-save>${isNew ? "新增保存" : "保存修改"}</button>
+        <button type="button" class="la-btn" data-la-cancel>取消</button>
+        <span class="la-hint">每套需同时填写赛狐和店小秘账号密码；不同套可使用相同账号。</span>
+      </div>
+    </div>`;
+  }
+  function laRender() {
+    const modal = document.getElementById("navLoginAccountModal");
+    if (!modal) return;
+    const body = modal.querySelector("[data-body]");
+    const items = laState.items || [];
+    const enabledCount = items.filter(x => x.enabled).length;
+    const formHtml = laState.editing ? laFormHtml(laState.editing) : "";
+    const rows = items.map((it) => `<tr>
+      <td>${laBadge(it.enabled ? "启用中" : "已停用", it.enabled ? "done" : "")}</td>
+      <td><b>${escapeHtml(it.name || "")}</b><div class="la-sub">#${it.id} · 更新 ${escapeHtml(it.updated_at || "-")}</div></td>
+      <td>${escapeHtml(it.sellfox_user || "")}<div class="la-sub">密码已配置</div></td>
+      <td>${escapeHtml(it.dxm_user || "")}<div class="la-sub">密码已配置</div></td>
+      <td class="la-ops">
+        <button type="button" class="la-btn" data-la-edit="${it.id}">编辑</button>
+        <button type="button" class="la-btn" data-la-toggle="${it.id}">${it.enabled ? "停用" : "启用"}</button>
+        <button type="button" class="la-btn la-btn-danger" data-la-delete="${it.id}">删除</button>
+      </td>
+    </tr>`).join("");
+    const cfgTable = items.length
+      ? `<table class="nav-history-table la-table">
+          <thead><tr><th style="width:78px;">状态</th><th>备注 / 更新时间</th><th>赛狐账号</th><th>店小秘账号</th><th style="width:190px;">操作</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`
+      : `<div class="nav-history-empty" style="padding:16px;">还没有配置账号套，点击「+ 新增账号套」添加。</div>`;
+    const runs = laState.records || [];
+    const recHtml = runs.length ? runs.map((run) => {
+      const rp = LA_RUN_STATUS[run.status] || [run.status || "-", ""];
+      const expanded = Number(run.id) === Number(laState.expandedRun);
+      const setRows = (run.sets || []).map((s) => {
+        const sfLogout = s.login_sellfox_ok
+          ? laFlagCell(!!s.logout_sellfox_ok, s.logout_sellfox_msg)
+          : `<div>${laBadge("未执行", "")}</div>`;
+        const dxmLogout = s.login_dxm_ok
+          ? laFlagCell(!!s.logout_dxm_ok, s.logout_dxm_msg)
+          : `<div>${laBadge("未执行", "")}</div>`;
+        const sp = LA_RUN_STATUS[s.status] || [s.status || "-", ""];
+        return `<tr>
+          <td><b>${escapeHtml(s.set_name || "-")}</b><div class="la-sub">赛狐：${escapeHtml(s.sellfox_user || "-")}<br>店小秘：${escapeHtml(s.dxm_user || "-")}</div></td>
+          <td>${laFlagCell(!!s.login_sellfox_ok, s.login_sellfox_msg)}</td>
+          <td>${laFlagCell(!!s.login_dxm_ok, s.login_dxm_msg)}</td>
+          <td>${laFlagCell(!!s.sync_ok, s.sync_msg)}</td>
+          <td>${laCollectCell(s.collect_status, s.collect_msg)}</td>
+          <td>${sfLogout}${dxmLogout}</td>
+          <td>${laBadge(sp[0], sp[1])}<div class="la-sub">${escapeHtml(s.started_at || "")}<br>${escapeHtml(s.finished_at || "")}</div></td>
+        </tr>`;
+      }).join("");
+      return `<div class="la-run ${expanded ? "open" : "collapsed"}">
+        <div class="la-run-head" data-la-run-head="${run.id}" title="${expanded ? "点击收起" : "点击展开"}">
+          <span class="la-caret">${expanded ? "▾" : "▸"}</span>
+          <b>批次 #${run.id}</b>${laBadge(rp[0], rp[1])}
+          <span class="la-sub">${LA_TRIGGER[run.trigger_source] || run.trigger_source || ""} · ${escapeHtml(run.started_at || "-")} ~ ${escapeHtml(run.finished_at || "进行中")} · 成功 ${Number(run.success_sets || 0)} / 失败 ${Number(run.failed_sets || 0)} / 共 ${Number(run.total_sets || 0)} 套</span>
+          ${run.message ? `<span class="la-sub">${escapeHtml(run.message)}</span>` : ""}
+        </div>
+        ${expanded ? (setRows ? `<div class="la-table-wrap"><table class="nav-history-table la-table">
+          <thead><tr><th style="width:150px;">账号套</th><th>赛狐登录</th><th>店小秘登录</th><th>同步登录态</th><th>采集</th><th>退出</th><th style="width:120px;">结果 / 时间</th></tr></thead>
+          <tbody>${setRows}</tbody></table></div>`
+          : `<div class="la-hint" style="padding:6px 2px;">本批次没有执行账号。</div>`) : ""}
+      </div>`;
+    }).join("") : `<div class="nav-history-empty" style="padding:16px;">还没有自动采集记录。</div>`;
+    body.innerHTML = `
+      <div class="la-toolbar">
+        <b>账号配置</b><span class="la-sub">共 ${items.length} 套，启用 ${enabledCount} 套 · 启用后每次自动采集逐套执行 1-5 步</span>
+        <span class="sp"></span>
+        <button type="button" class="la-btn la-btn-pri" data-la-new>+ 新增账号套</button>
+      </div>
+      ${formHtml}
+      ${cfgTable}
+      <div class="la-panel" data-la-status>${laStatusInner()}</div>
+      <div class="la-toolbar" style="margin-top:6px;"><b>最近自动采集记录</b><span class="la-sub">每套账号的登陆、采集、退出情况</span></div>
+      ${recHtml}`;
+    bindLoginAccountEvents();
+    laUpdateStatusDom();
+  }
+
+  function bindLoginAccountEvents() {
+    const modal = document.getElementById("navLoginAccountModal");
+    if (!modal) return;
+    const body = modal.querySelector("[data-body]");
+    const newBtn = body.querySelector("[data-la-new]");
+    if (newBtn) newBtn.onclick = () => { laState.editing = { enabled: true }; laRender(); };
+    body.querySelectorAll("[data-la-edit]").forEach((btn) => {
+      btn.onclick = () => {
+        const id = Number(btn.dataset.laEdit);
+        const it = (laState.items || []).find(x => x.id === id);
+        if (!it) return;
+        laState.editing = Object.assign({}, it);
+        laRender();
+        const form = modal.querySelector("[data-la-form]");
+        if (form) form.scrollIntoView({ block: "nearest" });
+      };
+    });
+    body.querySelectorAll("[data-la-run-head]").forEach((head) => {
+      head.onclick = () => {
+        const id = Number(head.dataset.laRunHead);
+        // 手风琴：展开某条时其余记录全部闭合；再点当前条可收起
+        laState.expandedRun = Number(laState.expandedRun) === id ? null : id;
+        laRender();
+      };
+    });
+    body.querySelectorAll("[data-la-toggle]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = Number(btn.dataset.laToggle);
+        const it = (laState.items || []).find(x => x.id === id);
+        if (!it) return;
+        btn.disabled = true;
+        try {
+          const r = await fetch("/api/login-accounts/toggle", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, enabled: !it.enabled }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+          navToast(!it.enabled ? "已启用该账号套" : "已停用该账号套");
+          await loadLoginAccounts();
+        } catch (e) {
+          btn.disabled = false;
+          navToast("操作失败：" + (e.message || e), true);
+        }
+      };
+    });
+    body.querySelectorAll("[data-la-delete]").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = Number(btn.dataset.laDelete);
+        const it = (laState.items || []).find(x => x.id === id);
+        if (!confirm(`确定删除账号套「${it ? it.name : id}」？`)) return;
+        try {
+          const r = await fetch("/api/login-accounts/delete", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+          navToast("已删除");
+          if (laState.editing && Number(laState.editing.id) === id) laState.editing = null;
+          await loadLoginAccounts();
+        } catch (e) {
+          navToast("删除失败：" + (e.message || e), true);
+        }
+      };
+    });
+    const saveBtn = body.querySelector("[data-la-save]");
+    if (saveBtn) saveBtn.onclick = async () => {
+      const form = body.querySelector("[data-la-form]");
+      const getv = (k) => {
+        const el = form.querySelector(`[data-la-f="${k}"]`);
+        if (!el) return "";
+        return el.type === "checkbox" ? el.checked : el.value;
+      };
+      const payload = {
+        id: laState.editing && laState.editing.id ? laState.editing.id : undefined,
+        name: String(getv("name") || "").trim(),
+        sellfox_user: String(getv("sellfox_user") || "").trim(),
+        sellfox_pass: getv("sellfox_pass"),
+        dxm_user: String(getv("dxm_user") || "").trim(),
+        dxm_pass: getv("dxm_pass"),
+        enabled: !!getv("enabled"),
+      };
+      if (!payload.sellfox_user || !payload.sellfox_pass
+          || !payload.dxm_user || !payload.dxm_pass) {
+        navToast("请完整填写赛狐/店小秘的账号和密码", true);
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        const r = await fetch("/api/login-accounts/save", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+        navToast(payload.id ? "账号配置已更新" : "账号配置已新增");
+        laState.editing = null;
+        await loadLoginAccounts();
+      } catch (e) {
+        saveBtn.disabled = false;
+        navToast("保存失败：" + (e.message || e), true);
+      }
+    };
+    const cancelBtn = body.querySelector("[data-la-cancel]");
+    if (cancelBtn) cancelBtn.onclick = () => { laState.editing = null; laRender(); };
+  }
+
+  async function loadLoginAccounts() {
+    const modal = document.getElementById("navLoginAccountModal");
+    if (!modal) return;
+    try {
+      const [r1, r2, r3] = await Promise.all([
+        fetch("/api/login-accounts/list"),
+        fetch("/api/auto-collect/records?limit=20"),
+        fetch("/api/auto-collect/status"),
+      ]);
+      const d1 = await r1.json();
+      if (!r1.ok) throw new Error(d1.detail || `HTTP ${r1.status}`);
+      const d2 = r2.ok ? await r2.json() : { runs: [] };
+      const d3 = r3.ok ? await r3.json() : {};
+      laState.items = d1.items || [];
+      laState.records = d2.runs || [];
+      laState.status = d3;
+      // 默认仅展开最近一条自动采集记录，其余闭合
+      laState.expandedRun = laState.records.length ? laState.records[0].id : null;
+      laRender();
+      if (d3.running) laStartPoll();
+    } catch (e) {
+      const body = modal.querySelector("[data-body]");
+      if (body) body.innerHTML = `<div class="nav-history-empty">读取失败：${escapeHtml(e.message || e)}</div>`;
+    }
+  }
+
+  function laStopPoll() {
+    if (laState.pollTimer) {
+      clearInterval(laState.pollTimer);
+      laState.pollTimer = null;
+    }
+  }
+  function laStartPoll() {
+    if (laState.pollTimer) return;
+    laState.pollTimer = setInterval(async () => {
+      const modal = document.getElementById("navLoginAccountModal");
+      if (!modal || !modal.classList.contains("on")) { laStopPoll(); return; }
+      try {
+        const r = await fetch("/api/auto-collect/status");
+        const s = await r.json();
+        laState.status = s;
+        laUpdateStatusDom();
+        if (!s.running) {
+          laStopPoll();
+          const ok = s.total > 0 && s.success_sets === s.total;
+          navToast(s.total === 0 ? (s.message || "自动采集失败")
+            : (ok ? "自动采集完成" : "自动采集完成，部分失败"), !ok);
+          await loadLoginAccounts();
+        }
+      } catch (e) { /* ignore */ }
+    }, 1500);
+  }
+  async function laRunNow() {
+    if (!confirm("将按所有已启用的登陆账号配置，逐套执行 1-5 步：\n打开登录页 → 模拟登录 → 同步登录态 → 采集 → 接口退出。\n\n继续？")) return;
+    const modal = document.getElementById("navLoginAccountModal");
+    const btn = modal && modal.querySelector("[data-la-run]");
+    if (btn) { btn.disabled = true; btn.textContent = "启动中…"; }
+    try {
+      const r = await fetch("/api/auto-collect/run", { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      navToast(`自动采集已启动：批次 #${d.run_id}，共 ${d.total_sets} 套`);
+      await loadLoginAccounts();
+      laStartPoll();
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = "立即自动采集"; }
+      navToast("自动采集启动失败：" + (e.message || e), true);
+    }
+  }
+
+  async function openLoginAccountsView() {
+    let modal = document.getElementById("navLoginAccountModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "navLoginAccountModal";
+      modal.className = "nav-history-modal";
+      modal.innerHTML = `<div class="nav-history-card" style="width:min(1180px,96vw);">
+        <div class="nav-history-head"><b>登陆账号配置</b>
+          <span class="muted">配置多套赛狐 / 店小秘账号密码；启用后每次自动采集逐套执行 1-5 步并记录</span>
+          <span class="sp"></span>
+          <button type="button" class="la-btn la-btn-pri" data-la-run>立即自动采集</button>
+          <button type="button" class="la-btn" data-la-refresh>刷新</button>
+          <button type="button" class="nav-history-close" data-close>关闭</button>
+        </div>
+        <div class="nav-history-body" data-body><div class="nav-history-empty">加载中…</div></div>
+      </div>`;
+      document.body.appendChild(modal);
+      modal.querySelector("[data-close]").onclick = () => {
+        modal.classList.remove("on");
+        laStopPoll();
+      };
+      modal.onclick = (e) => {
+        if (e.target === modal) { modal.classList.remove("on"); laStopPoll(); }
+      };
+      modal.querySelector("[data-la-refresh]").onclick = () => loadLoginAccounts();
+      modal.querySelector("[data-la-run]").onclick = () => laRunNow();
+    }
+    modal.classList.add("on");
+    await loadLoginAccounts();
   }
 
   if (document.readyState === "loading") {

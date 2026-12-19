@@ -22,6 +22,9 @@ CHROME_EXE_CANDIDATES = [
     os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ]
+# browser_toolkit 项目目录: 自动采集步骤4会调用它的「每日自动同步」服务
+BROWSER_TOOLKIT_DIR = os.environ.get("BROWSER_TOOLKIT_DIR") or os.path.abspath(
+    os.path.join(os.path.dirname(BASE_DIR), "browser_toolkit"))
 SELLFOX_PAGE = ("https://www.sellfox.com/cpc-vue3/web/cpc-vue3/ads-management"
                 "?openfrom=clickmenu")
 
