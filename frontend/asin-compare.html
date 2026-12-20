@@ -10,9 +10,25 @@
 html,body{height:100%}
 body{display:flex;flex-direction:column;overflow:hidden}
 .cmp-title{flex:0 0 auto;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;white-space:nowrap}
-.cmp-metrics{flex:0 0 auto;display:flex;align-items:stretch;background:#fff;
-  border-bottom:1px solid var(--bd);padding:0 10px;overflow-x:auto;overflow-y:hidden}
+.cmp-info-row{flex:0 0 auto;display:flex;align-items:stretch;background:#fff;
+  border-bottom:1px solid var(--bd)}
+.cmp-info-row[hidden]{display:none}
+.cmp-metrics{flex:1 1 auto;min-width:0;display:flex;align-items:stretch;background:#fff;
+  padding:0 6px 0 10px;overflow-x:auto;overflow-y:hidden}
 .cmp-metrics[hidden]{display:none}
+.cmp-ops{flex:0 0 auto;display:flex;align-items:center;gap:6px;padding:0 12px;
+  border-left:1px solid #eef1f5;white-space:nowrap}
+.cmp-ops[hidden]{display:none}
+.cmp-ops-label{font-size:11px;color:var(--muted)}
+.cmp-ops-btns{display:flex;align-items:center;gap:5px}
+.cmp-op-btn{height:26px;min-width:52px;padding:0 10px;border:1px solid var(--bd);border-radius:4px;
+  background:#fff;color:#667085;font:inherit;font-size:12px;line-height:1;cursor:pointer;white-space:nowrap}
+.cmp-op-btn.neg{color:#c0392b;border-color:#f1a7a0;background:#fff5f4}
+.cmp-op-btn.neg:hover{background:#ffe3df;border-color:#e28b82;color:#a93226}
+.cmp-op-btn.neg.on{background:#d94a3a;border-color:#d94a3a;color:#fff;font-weight:600}
+.cmp-op-btn.manual{color:#087f5b;border-color:#8fd3b9;background:#effcf5}
+.cmp-op-btn.manual:hover{background:#d9f7e8;border-color:#5ec49e;color:#066b4c}
+.cmp-op-btn.manual.on{background:#12a36b;border-color:#12a36b;color:#fff;font-weight:600}
 .cmp-metric{flex:0 0 auto;display:flex;flex-direction:column;justify-content:center;gap:1px;
   min-width:64px;padding:6px 13px;border-right:1px solid #eef1f5}
 .cmp-metric .lb{font-size:11px;color:var(--muted);line-height:1.25;white-space:nowrap}
@@ -96,7 +112,10 @@ body{display:flex;flex-direction:column;overflow:hidden}
   </div>
 </header>
 
-<div class="cmp-metrics" id="cmpMetrics" hidden></div>
+<div class="cmp-info-row" id="cmpInfoRow" hidden>
+  <div class="cmp-metrics" id="cmpMetrics" hidden></div>
+  <div class="cmp-ops" id="cmpOps" hidden></div>
+</div>
 
 <main class="cmp-main" id="cmpMain">
   <section class="cmp-pane left" id="paneLeft" aria-label="ASIN 商品页">
@@ -158,6 +177,28 @@ body{display:flex;flex-direction:column;overflow:hidden}
   const asin = clean(qs.get("asin")).toUpperCase();
   const child = clean(qs.get("child") || qs.get("childAsin") || qs.get("child_asin"))
     .split(/[,，、\s]+/).filter(Boolean)[0]?.toUpperCase() || "";
+  const OP_KIND = "asin";
+  const OP_STORAGE_KEY = "daily_probe_term_ops";
+  const OP_STATUS_KEY = "daily_probe_term_op_status_v2";
+  const opRecord = {
+    campaign_id: clean(qs.get("campaign_id")),
+    group_id: clean(qs.get("group_id")),
+    term: asin,
+  };
+  const canOperate = !!asin && opRecord.campaign_id !== "";
+  let OP_MARKS = {};
+  let OP_STATUS = {};
+  function loadOpState() {
+    try {
+      OP_MARKS = JSON.parse(localStorage.getItem(OP_STORAGE_KEY) || "{}") || {};
+    } catch (e) { OP_MARKS = {}; }
+    try {
+      OP_STATUS = JSON.parse(localStorage.getItem(OP_STATUS_KEY) || "{}") || {};
+    } catch (e) { OP_STATUS = {}; }
+  }
+  function opKeyFor(action) {
+    return `${OP_KIND}|${opRecord.campaign_id || ""}|${opRecord.group_id || ""}|${opRecord.term || ""}|${action}`;
+  }
 
   function productUrl(a) {
     return `${AMZ_BASE}/dp/${encodeURIComponent(a)}`;
@@ -492,11 +533,19 @@ body{display:flex;flex-direction:column;overflow:hidden}
     });
   }
 
+  function syncInfoRow() {
+    const row = document.getElementById("cmpInfoRow");
+    const metrics = document.getElementById("cmpMetrics");
+    const ops = document.getElementById("cmpOps");
+    row.hidden = metrics.hidden && ops.hidden;
+  }
   function renderMetrics() {
     const bar = document.getElementById("cmpMetrics");
     const keys = ["match", "impressions", "clicks", "ctr", "cost", "cpc", "orders", "cpa", "campaign"];
     if (!keys.some(k => clean(qs.get(k)) !== "")) {
+      bar.innerHTML = "";
       bar.hidden = true;
+      syncInfoRow();
       return;
     }
     const v = (k) => clean(qs.get(k));
@@ -528,6 +577,68 @@ body{display:flex;flex-direction:column;overflow:hidden}
       bar.appendChild(div);
     });
     bar.hidden = false;
+    syncInfoRow();
+  }
+
+  /* ---------- 本记录的否定 / 转手工标记（与上一页共用 localStorage） ---------- */
+  function renderOps() {
+    const box = document.getElementById("cmpOps");
+    if (!canOperate) {
+      box.innerHTML = "";
+      box.hidden = true;
+      syncInfoRow();
+      return;
+    }
+    const neg = !!OP_MARKS[opKeyFor("neg")];
+    const manual = !!OP_MARKS[opKeyFor("manual")];
+    let btns = "";
+    if (neg) {
+      btns = `<button type="button" class="cmp-op-btn neg on" data-op-toggle="neg"
+        title="点击撤销否定标记">已否定</button>`;
+    } else if (manual) {
+      btns = `<button type="button" class="cmp-op-btn manual on" data-op-toggle="manual"
+        title="点击撤销转手工标记">已转手工</button>`;
+    } else {
+      btns = `<button type="button" class="cmp-op-btn neg" data-op-toggle="neg"
+          title="本地标记否定 ASIN，不会直接修改赛狐">否定</button>
+        <button type="button" class="cmp-op-btn manual" data-op-toggle="manual"
+          title="本地标记转手工，不会直接修改赛狐">转手工</button>`;
+    }
+    box.innerHTML = `<span class="cmp-ops-label">操作</span><span class="cmp-ops-btns">${btns}</span>`;
+    box.hidden = false;
+    box.querySelectorAll("[data-op-toggle]").forEach(btn => {
+      btn.onclick = () => toggleOp(btn.dataset.opToggle);
+    });
+    syncInfoRow();
+  }
+  function toggleOp(action) {
+    if (!canOperate) return;
+    const key = opKeyFor(action);
+    const otherKey = opKeyFor(action === "neg" ? "manual" : "neg");
+    const statusKey = opKeyFor("status");
+    const orders = Number(clean(qs.get("orders")) || 0);
+    // 只在“新打标”时确认；取消标记直接生效，与上一页一致。
+    if (!OP_MARKS[key]) {
+      if (action === "neg" && orders > 0) {
+        if (!window.confirm(`该ASIN有转化订单 ${fmtInt(orders)} 笔，是否确认否定？`)) return;
+      }
+      if (action === "manual" && orders <= 0) {
+        if (!window.confirm("该ASIN无转化订单，是否确认转手工？")) return;
+      }
+    }
+    if (OP_MARKS[key]) {
+      delete OP_MARKS[key];
+      delete OP_STATUS[statusKey];
+    } else {
+      OP_MARKS[key] = true;
+      delete OP_STATUS[statusKey];
+      delete OP_MARKS[otherKey];
+    }
+    try {
+      localStorage.setItem(OP_STORAGE_KEY, JSON.stringify(OP_MARKS));
+      localStorage.setItem(OP_STATUS_KEY, JSON.stringify(OP_STATUS));
+    } catch (e) { /* ignore */ }
+    renderOps();
   }
 
   function applyTitle() {
@@ -592,7 +703,14 @@ body{display:flex;flex-direction:column;overflow:hidden}
   initPane("left", asin, "未提供 ASIN");
   initPane("right", child, "该记录未关联子品 ASIN");
   bindSplitter();
+  loadOpState();
   renderMetrics();
+  renderOps();
+  window.addEventListener("storage", (e) => {
+    if (e.key !== OP_STORAGE_KEY && e.key !== OP_STATUS_KEY) return;
+    loadOpState();
+    renderOps();
+  });
   const lbEl = document.getElementById("cmpLightbox");
   document.getElementById("cmpLbClose").onclick = closeLightbox;
   document.getElementById("cmpLbPrev").onclick = (e) => { e.stopPropagation(); stepLightbox(-1); };

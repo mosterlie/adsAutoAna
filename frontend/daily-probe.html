@@ -78,11 +78,23 @@ body{background:var(--bg)}
 #panelTermData{height:calc(100vh - 128px);min-height:430px;box-sizing:border-box;
   flex-direction:column;overflow:hidden;padding:10px 12px}
 #panelTermData .row{flex:0 0 auto}
-.term-subtabs{display:flex;gap:2px;margin-top:8px;border-bottom:1px solid var(--bd);flex:0 0 auto}
+.term-subtabs{display:flex;gap:2px;margin-top:8px;border-bottom:1px solid var(--bd);flex:0 0 auto;align-items:center}
 .term-sub{border:0;background:transparent;padding:6px 16px;font:inherit;font-size:13px;
   color:var(--txt-2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
 .term-sub:hover{color:var(--blue)}
 .term-sub.on{color:var(--blue);font-weight:600;border-bottom-color:var(--blue)}
+.term-sub-spacer{flex:1 1 auto}
+.term-batch-tools{display:flex;align-items:center;gap:6px;padding:0 2px 4px}
+.term-batch-tools[hidden]{display:none}
+.term-sel-info{font-size:12px;color:var(--muted)}
+.term-batch-btn{height:26px;padding:0 11px;border:1px solid var(--blue);border-radius:4px;
+  background:var(--blue);color:#fff;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.term-batch-btn:hover{background:var(--blue-d);border-color:var(--blue-d)}
+.term-batch-btn:disabled{opacity:.42;cursor:not-allowed}
+.term-batch-clear{height:26px;padding:0 9px;border:1px solid var(--bd-d);border-radius:4px;
+  background:#fff;color:var(--txt-2);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+.term-batch-clear:hover{border-color:var(--blue);color:var(--blue)}
+.term-batch-clear[hidden]{display:none}
 .search-mode-wrap{position:relative;display:flex;align-items:center;min-width:260px}
 .search-mode-wrap #tSearch{width:100%;box-sizing:border-box;padding-right:38px!important}
 .search-mode-btn{position:absolute;right:0;top:0;bottom:0;width:32px;border:0;
@@ -137,9 +149,15 @@ body{background:var(--bg)}
 .row-refresh.spin{animation:rowSpin .8s linear infinite}
 @keyframes rowSpin{to{transform:rotate(360deg)}}
 /* 第一列刷新按钮固定贴住列右侧边线 */
-#termDataWrap .term-table td:first-child{position:relative;padding-right:29px!important}
-#termDataWrap .term-table td:first-child .copy-jump{padding-right:1px}
-#termDataWrap .term-table td:first-child .row-refresh{position:absolute;right:0;top:50%;margin-top:-9px}
+#termDataWrap .term-table td.term-main{position:relative;padding-right:29px!important}
+#termDataWrap .term-table td.term-main .copy-jump{padding-right:1px}
+#termDataWrap .term-table td.term-main .row-refresh{position:absolute;right:0;top:50%;margin-top:-9px}
+.term-table .sel-th,.term-table .sel-cell{width:30px;min-width:30px;text-align:center;
+  padding-left:6px!important;padding-right:4px!important}
+.term-table .sel-th input,.term-table .sel-cell input{width:14px;height:14px;margin:0;
+  cursor:pointer;vertical-align:middle;accent-color:var(--blue)}
+.term-table tbody tr.sel-row td{background:#f5f8ff}
+.term-table tbody tr.sel-row td.ops-cell,.term-table tbody tr.sel-row td.op-status-cell{background:#f5f8ff}
 .term-table td.click-hot{color:#d94a3a;font-weight:700;background:#fff4f0}
 .metric-q{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;
   margin-left:2px;border-radius:50%;background:#eef2f7;color:#667085;font-size:10px;
@@ -540,6 +558,13 @@ table.dt td a:hover{text-decoration:underline}
     <div class="term-subtabs">
       <button type="button" class="term-sub on" data-kind="keyword">搜索词</button>
       <button type="button" class="term-sub" data-kind="asin">ASIN</button>
+      <span class="term-sub-spacer"></span>
+      <div class="term-batch-tools" id="tBatchTools" hidden>
+        <span class="term-sel-info" id="tSelInfo">已选 0 条</span>
+        <button type="button" class="term-batch-btn" id="tBatchCompare" disabled
+                title="批量打开已勾选 ASIN 的比对页签">批量比对</button>
+        <button type="button" class="term-batch-clear" id="tClearSel" hidden>清空</button>
+      </div>
     </div>
     <div id="termDataWrap">
       <div class="empty">选择日期后查询，数据跨所有广告活动，按广告花费从高到低排序。</div>
@@ -605,13 +630,19 @@ let SIMPLE_SELECTED = new Set();
 let TERM_DATA = null, TERM_DATA_KEY = "", TERM_DATA_ERROR = "";
 let TERM_SORT = { field: "clicks", dir: -1 };
 let TERM_KIND = "keyword";
+let TERM_SELECTED = new Set();
+let TERM_VISIBLE_ROWS = [];
+let TERM_ROW_BY_KEY = new Map();
 const OP_STORAGE_KEY = "daily_probe_term_ops";
 const OP_STATUS_KEY = "daily_probe_term_op_status_v2";
 const OP_PLAN_KEY = "daily_probe_op_plan";
 let OP_MARKS = {};
 let OP_STATUS = {};
-try { OP_MARKS = JSON.parse(localStorage.getItem(OP_STORAGE_KEY) || "{}") || {}; } catch (e) { OP_MARKS = {}; }
-try { OP_STATUS = JSON.parse(localStorage.getItem(OP_STATUS_KEY) || "{}") || {}; } catch (e) { OP_STATUS = {}; }
+function loadOpState() {
+  try { OP_MARKS = JSON.parse(localStorage.getItem(OP_STORAGE_KEY) || "{}") || {}; } catch (e) { OP_MARKS = {}; }
+  try { OP_STATUS = JSON.parse(localStorage.getItem(OP_STATUS_KEY) || "{}") || {}; } catch (e) { OP_STATUS = {}; }
+}
+loadOpState();
 try { localStorage.removeItem("daily_probe_term_op_status"); } catch (e) { /* ignore old key */ }
 let OPS_CAMPAIGNS = null;
 let OPS_CAMPAIGN_ERROR = "";
@@ -619,6 +650,9 @@ let OP_PLAN = null;
 try { OP_PLAN = JSON.parse(localStorage.getItem(OP_PLAN_KEY) || "null"); } catch (e) { OP_PLAN = null; }
 function opKey(r, kind, action) {
   return `${kind}|${r.campaign_id || ""}|${r.group_id || ""}|${r.term || ""}|${action}`;
+}
+function termRowKey(r, kind = TERM_KIND) {
+  return `${kind}|${r.campaign_id || ""}|${r.group_id || ""}|${r.term || ""}`;
 }
 function opMarked(r, kind, action) { return !!OP_MARKS[opKey(r, kind, action)]; }
 function opStatusKey(r, kind) { return opKey(r, kind, "status"); }
@@ -635,10 +669,85 @@ function updateTermStatusSummary() {
   const vals = termStatusFilterValues();
   $("tStatusSummary").textContent = vals.length ? vals.join("、") : "全部";
 }
-// 指令任务执行完成后，另一个页签同步刷新处置状态。
+function updateTermBatchUI() {
+  const tools = $("tBatchTools");
+  if (!tools) return;
+  const isAsin = TERM_KIND === "asin";
+  tools.hidden = !isAsin;
+  if (!isAsin) return;
+  const rows = TERM_VISIBLE_ROWS || [];
+  const selected = rows.filter(r => TERM_SELECTED.has(termRowKey(r, "asin"))).length;
+  $("tSelInfo").textContent = `已选 ${selected} 条`;
+  $("tBatchCompare").disabled = selected === 0;
+  $("tClearSel").hidden = selected === 0;
+}
+function syncTermSelectionUI() {
+  const rows = TERM_VISIBLE_ROWS || [];
+  const isAsin = TERM_KIND === "asin";
+  const selAll = $("tSelAll");
+  if (selAll) {
+    const selected = isAsin
+      ? rows.filter(r => TERM_SELECTED.has(termRowKey(r, "asin"))).length : 0;
+    selAll.checked = isAsin && rows.length > 0 && selected === rows.length;
+    selAll.indeterminate = isAsin && selected > 0 && selected < rows.length;
+  }
+  updateTermBatchUI();
+}
+function clearTermSelection() {
+  TERM_SELECTED.clear();
+  document.querySelectorAll("#termDataWrap .row-sel").forEach(cb => {
+    cb.checked = false;
+    const tr = cb.closest("tr");
+    if (tr) tr.classList.remove("sel-row");
+  });
+  syncTermSelectionUI();
+}
+function refreshRowOpByPrefix(prefix) {
+  const row = TERM_ROW_BY_KEY.get(prefix);
+  if (!row) return;
+  const box = $("termDataWrap");
+  if (!box) return;
+  const trs = Array.from(box.querySelectorAll("tr[data-row-key]"))
+    .filter(tr => tr.dataset.rowKey === prefix);
+  if (!trs.length) return;
+  const kind = TERM_KIND;
+  const statusFilter = termStatusFilterValues();
+  if (statusFilter.length && !statusFilter.includes(opStatus(row, kind))) {
+    renderTermData();
+    return;
+  }
+  trs.forEach(tr => updateRowOpCells(tr, row, kind));
+}
+function collectChangedOpRowPrefixes(prev, next, out) {
+  const keys = new Set([...Object.keys(prev || {}), ...Object.keys(next || {})]);
+  keys.forEach(k => {
+    if (String((prev || {})[k] || "") === String((next || {})[k] || "")) return;
+    const idx = k.lastIndexOf("|");
+    if (idx > 0) out.add(k.slice(0, idx));
+  });
+}
+// 指令任务/对比页签修改标记或处置状态后，只刷新受影响的行，避免整表重绘卡顿。
 window.addEventListener("storage", (e) => {
-  if (e.key === OP_STATUS_KEY && TERM_DATA) renderTermData();
+  if (e.key !== OP_STATUS_KEY && e.key !== OP_STORAGE_KEY) return;
+  if (!TERM_DATA) { loadOpState(); return; }
+  const prevMarks = OP_MARKS, prevStatus = OP_STATUS;
+  loadOpState();
+  const prefixes = new Set();
+  collectChangedOpRowPrefixes(prevMarks, OP_MARKS, prefixes);
+  collectChangedOpRowPrefixes(prevStatus, OP_STATUS, prefixes);
+  if (!prefixes.size) return;
+  if ($("tMarkFilter").value !== "") { renderTermData(); return; }
+  prefixes.forEach(refreshRowOpByPrefix);
 });
+function openSelectedCompares() {
+  if (TERM_KIND !== "asin") return;
+  const selected = TERM_VISIBLE_ROWS.filter(r => TERM_SELECTED.has(termRowKey(r, "asin")));
+  if (!selected.length) return;
+  selected.forEach(r => {
+    const child = (r.product_asins || [])[0] || "";
+    window.open(asinCompareUrl(r, child), "_blank");
+  });
+}
 function opButtons(r, kind) {
   const asin = kind === "asin";
   const neg = opMarked(r, kind, "neg"), manual = opMarked(r, kind, "manual");
@@ -666,6 +775,83 @@ function opButtons(r, kind) {
       data-op-kind="${kind}"
       title="本地标记转手工，不会直接修改赛狐">转手工</button>
   </div>`;
+}
+function bindOpToggleButtons(scope) {
+  if (!scope) return;
+  scope.querySelectorAll("[data-op-toggle]").forEach(btn => {
+    btn.onclick = () => handleOpToggle(btn);
+  });
+}
+function updateRowOpCells(tr, row, kind = TERM_KIND) {
+  if (!tr || !row) return;
+  const statusCell = tr.querySelector(".op-status-cell");
+  if (statusCell) statusCell.innerHTML = opStatusTag(row, kind);
+  const opsCell = tr.querySelector(".ops-cell");
+  if (opsCell) {
+    opsCell.innerHTML = opButtons(row, kind);
+    bindOpToggleButtons(opsCell);
+  }
+}
+async function handleOpToggle(btn) {
+  const tr = btn.closest("tr");
+  const key = btn.dataset.opKey;
+  const action = btn.dataset.opToggle;
+  const orders = Number(btn.dataset.opOrders) || 0;
+  const kind = btn.dataset.opKind || TERM_KIND;
+  const label = kind === "asin" ? "ASIN" : "搜索词";
+  if (!key || !action) return;
+  // 只在“新打标”时确认；取消标记直接生效。
+  if (!OP_MARKS[key]) {
+    if (action === "neg" && orders > 0) {
+      const ok = await openOpConfirm({
+        title: "确认否定",
+        message: `该${label}有转化订单 ${fmtN(orders)} 笔，是否确认否定？`,
+        okText: "确认否定",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    if (action === "manual" && orders <= 0) {
+      const ok = await openOpConfirm({
+        title: "确认转手工",
+        message: `该${label}无转化订单，是否确认转手工？`,
+        okText: "确认转手工",
+        tone: "manual",
+      });
+      if (!ok) return;
+    }
+  }
+  const statusKey = key.replace(/\|(neg|manual)$/, "|status");
+  if (OP_MARKS[key]) {
+    delete OP_MARKS[key];
+    delete OP_STATUS[statusKey];
+  } else {
+    OP_MARKS[key] = true;
+    delete OP_STATUS[statusKey];
+    // 否定和转手工互斥。
+    if (btn.dataset.opOtherKey) delete OP_MARKS[btn.dataset.opOtherKey];
+  }
+  try {
+    localStorage.setItem(OP_STORAGE_KEY, JSON.stringify(OP_MARKS));
+    localStorage.setItem(OP_STATUS_KEY, JSON.stringify(OP_STATUS));
+  } catch (e) { /* ignore */ }
+  const row = tr && tr.dataset.rowKey ? TERM_ROW_BY_KEY.get(tr.dataset.rowKey) : null;
+  if (!tr || !row) {
+    renderTermData();
+    return;
+  }
+  // 常见“全部/未处置”筛选下只更新当前行，避免整张表重绘造成延迟。
+  const markFilter = $("tMarkFilter").value;
+  const statusFilter = termStatusFilterValues();
+  const neg = opMarked(row, kind, "neg"), manual = opMarked(row, kind, "manual");
+  const visible = (!statusFilter.length || statusFilter.includes(opStatus(row, kind)))
+    && (markFilter === "" || (markFilter === "none" ? !(neg || manual)
+      : (markFilter === "neg" ? neg : manual)));
+  if (!visible) {
+    renderTermData();
+    return;
+  }
+  updateRowOpCells(tr, row, kind);
 }
 
 let _opConfirmResolve = null;
@@ -1734,10 +1920,14 @@ function todayStr(o = 0) { const d = new Date(); d.setDate(d.getDate() + o); ret
     if (dd && dd.open && !dd.contains(e.target)) dd.open = false;
   });
   $("tMarkFilter").onchange = () => renderTermData();
+  $("tBatchCompare").onclick = openSelectedCompares;
+  $("tClearSel").onclick = clearTermSelection;
   document.querySelectorAll(".term-sub").forEach(btn => btn.onclick = () => {
     TERM_KIND = btn.dataset.kind;
     TERM_SORT = { field: "clicks", dir: -1 };
     TERM_DATA = null; TERM_DATA_ERROR = ""; TERM_DATA_KEY = "";
+    TERM_SELECTED.clear();
+    TERM_VISIBLE_ROWS = [];
     renderTermData();
     loadTermData(true);
   });
@@ -1952,6 +2142,8 @@ function asinCompareUrl(r, child) {
     orders: row.orders,
     cpa: row.cpa,
     campaign: row.campaign_name || row.campaign_id || "",
+    campaign_id: row.campaign_id || "",
+    group_id: row.group_id || "",
   };
   Object.keys(metrics).forEach(k => {
     const val = metrics[k];
@@ -2004,8 +2196,12 @@ function termDataRows(rows, kind = "keyword") {
       <td><span class="ell ell-asin" title="${esc(asins)}">${esc(asins)}</span></td>
       <td><span class="ell ell-sku" title="${esc(childSkus)}">${esc(childSkus)}</span></td>`;
     if (kind === "asin") {
-      return `<tr>
-        <td><div class="copy-jump">${copyTextCell(term, "ASIN")}${jumpButton(amazonProductUrl(term), "打开亚马逊商品页")}${rowRefreshButton(r, kind)}</div></td>
+      const selKey = termRowKey(r, kind);
+      const selected = TERM_SELECTED.has(selKey);
+      return `<tr class="${selected ? "sel-row" : ""}" data-row-key="${esc(selKey)}">
+        <td class="sel-cell"><input type="checkbox" class="row-sel" data-sel-key="${esc(selKey)}"
+          ${selected ? "checked" : ""} title="勾选后可批量打开比对页签" aria-label="选择 ASIN ${esc(term)}"></td>
+        <td class="term-main"><div class="copy-jump">${copyTextCell(term, "ASIN")}${jumpButton(amazonProductUrl(term), "打开亚马逊商品页")}${rowRefreshButton(r, kind)}</div></td>
         <td>${esc(matchCN(r.match_type || "-"))}</td>
         <td>${childAsinCell(r, kind)}</td>
         ${metrics}
@@ -2014,8 +2210,8 @@ function termDataRows(rows, kind = "keyword") {
         <td class="ops-cell">${opButtons(r, kind)}</td>
       </tr>`;
     }
-    return `<tr>
-      <td><div class="copy-jump">${copyTextCell(term, "搜索词")}${jumpButton(amazonSearchUrl(term), "打开亚马逊搜索结果页")}${rowRefreshButton(r, kind)}</div></td>
+    return `<tr data-row-key="${esc(termRowKey(r, kind))}">
+      <td class="term-main"><div class="copy-jump">${copyTextCell(term, "搜索词")}${jumpButton(amazonSearchUrl(term), "打开亚马逊搜索结果页")}${rowRefreshButton(r, kind)}</div></td>
       <td><span class="ell ell-zh" title="${esc(termZh(term))}">${esc(termZh(term))}</span></td>
       <td>${childAsinCell(r, kind)}</td>
       ${metrics}
@@ -2034,11 +2230,15 @@ function renderTermData() {
   const prevTop = prevWrap ? prevWrap.scrollTop : 0;
   const prevLeft = prevWrap ? prevWrap.scrollLeft : 0;
   if (TERM_DATA_ERROR) {
+    TERM_VISIBLE_ROWS = [];
     box.innerHTML = `<div class="empty">搜索词数据加载失败：${esc(TERM_DATA_ERROR)}</div>`;
+    updateTermBatchUI();
     return;
   }
   if (!TERM_DATA) {
+    TERM_VISIBLE_ROWS = [];
     box.innerHTML = `<div class="empty">正在加载跨活动搜索词数据…</div>`;
+    updateTermBatchUI();
     return;
   }
   const q = ($("tSearch").value || "").trim().toLowerCase();
@@ -2095,22 +2295,33 @@ function renderTermData() {
     : (TERM_SORT.dir < 0 ? "从高到低" : "从低到高");
   $("tInfo").textContent = `共 ${rows.length} 条 · ${camps.size} 个活动 · 按${fieldLabel[TERM_SORT.field] || "花费"}${dirText}`;
   document.querySelectorAll(".term-sub").forEach(x => x.classList.toggle("on", x.dataset.kind === TERM_KIND));
+  if (isAsin) {
+    const visibleKeys = new Set(rows.map(r => termRowKey(r, "asin")));
+    for (const k of [...TERM_SELECTED]) {
+      if (!visibleKeys.has(k)) TERM_SELECTED.delete(k);
+    }
+  }
+  TERM_VISIBLE_ROWS = rows.slice();
+  TERM_ROW_BY_KEY = new Map(rows.map(r => [termRowKey(r, TERM_KIND), r]));
   if (!rows.length) {
     box.innerHTML = `<div class="empty">没有匹配的${isAsin ? " ASIN" : "搜索词"}</div>`;
+    syncTermSelectionUI();
     return;
   }
   const sortTh = (key, label) => `<th class="tsort ${TERM_SORT.field === key ? "on" : ""}" data-tkey="${key}">${label}<span class="tsort-arrow">${
     TERM_SORT.field === key ? (TERM_SORT.dir < 0 ? "↓" : "↑") : "↕"}</span></th>`;
+  const selHead = isAsin
+    ? `<th class="sel-th"><input type="checkbox" id="tSelAll" title="全选当前筛选结果"></th>` : "";
   const head = isAsin
     ? `${sortTh("term", "ASIN")}<th>匹配</th><th>子品 ASIN</th>`
     : `${sortTh("term", "搜索词")}<th>中文翻译</th><th>子品 ASIN</th>`;
   const tail = isAsin ? "" : `<th>匹配</th>`;
   const note = isAsin
-    ? "跨所有广告活动；搜索 ASIN 归因为活动/广告组级，产品/SKU 展示该活动投放产品集合；点击 ASIN/曝光/点击/CTR/花费/CPC/订单可排序；点击「比对」在新页签左右打开 ASIN 与子品 ASIN 商品页。"
+    ? "跨所有广告活动；搜索 ASIN 归因为活动/广告组级，产品/SKU 展示该活动投放产品集合；点击 ASIN/曝光/点击/CTR/花费/CPC/订单可排序；勾选多条可批量打开比对页签，单条可点「比对」。"
     : "跨所有广告活动；搜索词归因为活动/广告组级，产品/SKU 展示该活动投放产品集合；点击搜索词/曝光/点击/CTR/花费/CPC/订单可排序。";
   box.innerHTML = `<div class="sub">${note} 点击搜索词或子 ASIN 可复制，右侧 ↗ 打开亚马逊；操作列为本地标记，不会直接修改赛狐。</div>
   <div class="wrapx"><table class="dt term-table"><thead><tr>
-    ${head}
+    ${selHead}${head}
     ${sortTh("impressions", "曝光")}${sortTh("clicks", "点击")}${sortTh("ctr", metricTip("CTR"))}
     ${sortTh("cost", "花费")}${sortTh("cpc", metricTip("CPC"))}${sortTh("orders", "订单")}
     <th>加购</th><th>${metricTip("CPA")}</th><th>覆盖天数</th>
@@ -2120,59 +2331,40 @@ function renderTermData() {
   </tr></thead><tbody>${termDataRows(rows, TERM_KIND)}</tbody></table></div>`;
   const nextWrap = box.querySelector(".wrapx");
   if (nextWrap) { nextWrap.scrollTop = prevTop; nextWrap.scrollLeft = prevLeft; }
+  box.querySelectorAll(".row-sel").forEach(cb => {
+    cb.onchange = () => {
+      const key = cb.dataset.selKey || "";
+      if (!key) return;
+      if (cb.checked) TERM_SELECTED.add(key); else TERM_SELECTED.delete(key);
+      const tr = cb.closest("tr");
+      if (tr) tr.classList.toggle("sel-row", cb.checked);
+      syncTermSelectionUI();
+    };
+  });
+  const selAll = $("tSelAll");
+  if (selAll) {
+    selAll.onchange = () => {
+      const on = selAll.checked;
+      rows.forEach(r => {
+        const key = termRowKey(r, "asin");
+        if (on) TERM_SELECTED.add(key); else TERM_SELECTED.delete(key);
+      });
+      box.querySelectorAll(".row-sel").forEach(cb => {
+        cb.checked = on;
+        const tr = cb.closest("tr");
+        if (tr) tr.classList.toggle("sel-row", on);
+      });
+      syncTermSelectionUI();
+    };
+  }
+  syncTermSelectionUI();
   box.querySelectorAll("th[data-tkey]").forEach(th => th.onclick = () => {
     const key = th.dataset.tkey;
     if (TERM_SORT.field === key) TERM_SORT.dir *= -1;
     else TERM_SORT = { field: key, dir: ["term", "campaign_name"].includes(key) ? 1 : -1 };
     renderTermData();
   });
-  box.querySelectorAll("[data-op-toggle]").forEach(btn => btn.onclick = async () => {
-    const key = btn.dataset.opKey;
-    const action = btn.dataset.opToggle;
-    const orders = Number(btn.dataset.opOrders) || 0;
-    const isAsin = btn.dataset.opKind === "asin";
-    const label = isAsin ? "ASIN" : "搜索词";
-    // 只在“新打标”时确认；取消标记直接生效。
-    if (!OP_MARKS[key]) {
-      if (action === "neg" && orders > 0) {
-        const ok = await openOpConfirm({
-          title: "确认否定",
-          message: `该${label}有转化订单 ${fmtN(orders)} 笔，是否确认否定？`,
-          okText: "确认否定",
-          tone: "danger",
-        });
-        if (!ok) return;
-      }
-      if (action === "manual" && orders <= 0) {
-        const ok = await openOpConfirm({
-          title: "确认转手工",
-          message: `该${label}无转化订单，是否确认转手工？`,
-          okText: "确认转手工",
-          tone: "manual",
-        });
-        if (!ok) return;
-      }
-    }
-    const statusKey = key.replace(/\|(neg|manual)$/, "|status");
-    if (OP_MARKS[key]) {
-      delete OP_MARKS[key];
-      delete OP_STATUS[statusKey];
-    } else {
-      OP_MARKS[key] = true;
-      delete OP_STATUS[statusKey];
-      // 否定和转手工互斥。
-      if (btn.dataset.opOtherKey) delete OP_MARKS[btn.dataset.opOtherKey];
-    }
-    try {
-      localStorage.setItem(OP_STORAGE_KEY, JSON.stringify(OP_MARKS));
-      localStorage.setItem(OP_STATUS_KEY, JSON.stringify(OP_STATUS));
-    } catch (e) { /* ignore */ }
-    const wrap = box.querySelector(".wrapx");
-    const top = wrap ? wrap.scrollTop : 0;
-    renderTermData();
-    const next = $("termDataWrap").querySelector(".wrapx");
-    if (next) next.scrollTop = top;
-  });
+  bindOpToggleButtons(box);
   box.querySelectorAll("[data-refresh-row]").forEach(btn => {
     btn.onclick = () => refreshTermRow(btn);
   });
