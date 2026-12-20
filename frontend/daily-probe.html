@@ -125,6 +125,10 @@ body{background:var(--bg)}
   width:18px;height:18px;border:1px solid var(--bd);border-radius:3px;background:#fff;
   color:var(--blue);font-size:12px;line-height:1;text-decoration:none}
 .jump-btn:hover{background:#f0f6ff;border-color:#9db7e8}
+.compare-btn{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
+  height:18px;padding:0 6px;border:1px solid #b9cdf5;border-radius:3px;background:#eef4ff;
+  color:var(--blue);font-size:10.5px;line-height:1;text-decoration:none;white-space:nowrap}
+.compare-btn:hover{background:#dbe8ff;border-color:#8fb1ec}
 .row-refresh{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
   width:18px;height:18px;border:1px solid var(--bd);border-radius:3px;background:#fff;
   color:#667085;font:inherit;font-size:13px;line-height:1;cursor:pointer;padding:0}
@@ -1933,18 +1937,45 @@ function copyTextCell(text, label, cls = "") {
 function jumpButton(url, title) {
   return `<a class="jump-btn" href="${esc(url)}" target="_blank" rel="noreferrer" title="${esc(title)}">↗</a>`;
 }
+function asinCompareUrl(r, child) {
+  const q = new URLSearchParams();
+  const row = r || {};
+  if (row.term) q.set("asin", row.term);
+  if (child) q.set("child", child);
+  const metrics = {
+    match: matchCN(row.match_type || "-"),
+    impressions: row.impressions,
+    clicks: row.clicks,
+    ctr: row.ctr,
+    cost: row.cost,
+    cpc: row.cpc,
+    orders: row.orders,
+    cpa: row.cpa,
+    campaign: row.campaign_name || row.campaign_id || "",
+  };
+  Object.keys(metrics).forEach(k => {
+    const val = metrics[k];
+    if (val !== null && val !== undefined && val !== "") q.set(k, String(val));
+  });
+  return `asin-compare.html?${q.toString()}`;
+}
+function compareButton(r, child) {
+  return `<a class="compare-btn" href="${esc(asinCompareUrl(r, child))}" target="_blank"
+    rel="noopener" title="新页签左右比对 ASIN 与子品 ASIN 的亚马逊商品页">比对</a>`;
+}
 function rowRefreshButton(r, kind) {
   return `<button type="button" class="row-refresh" data-refresh-row="1"
     data-campaign="${esc(r.campaign_id || "")}" data-term="${esc(r.term || "")}"
     data-kind="${esc(kind)}" title="刷新本行：补翻译 / 产品 / 维度">↻</button>`;
 }
-function childAsinCell(r) {
+function childAsinCell(r, kind = "") {
   const list = r.product_asins || [];
   if (!list.length) return `<span class="muted">-</span>`;
   const first = list[0];
   const extra = list.length > 1
     ? `<span class="muted" title="${esc(list.join("、"))}"> +${list.length - 1}</span>` : "";
-  return `<div class="copy-jump">${copyTextCell(first, "子 ASIN")}${jumpButton(amazonProductUrl(first), "打开子 ASIN 商品页")}${extra}</div>`;
+  const compare = kind === "asin" && r.term ? compareButton(r, first) : "";
+  return `<div class="copy-jump">${copyTextCell(first, "子 ASIN")}${jumpButton(amazonProductUrl(first), "打开子 ASIN 商品页")}${compare}${extra}</div>`;
 }
 
 function termDataRows(rows, kind = "keyword") {
@@ -1976,7 +2007,7 @@ function termDataRows(rows, kind = "keyword") {
       return `<tr>
         <td><div class="copy-jump">${copyTextCell(term, "ASIN")}${jumpButton(amazonProductUrl(term), "打开亚马逊商品页")}${rowRefreshButton(r, kind)}</div></td>
         <td>${esc(matchCN(r.match_type || "-"))}</td>
-        <td>${childAsinCell(r)}</td>
+        <td>${childAsinCell(r, kind)}</td>
         ${metrics}
         <td class="op-status-cell">${opStatusTag(r, kind)}</td>
         ${dims}
@@ -1986,7 +2017,7 @@ function termDataRows(rows, kind = "keyword") {
     return `<tr>
       <td><div class="copy-jump">${copyTextCell(term, "搜索词")}${jumpButton(amazonSearchUrl(term), "打开亚马逊搜索结果页")}${rowRefreshButton(r, kind)}</div></td>
       <td><span class="ell ell-zh" title="${esc(termZh(term))}">${esc(termZh(term))}</span></td>
-      <td>${childAsinCell(r)}</td>
+      <td>${childAsinCell(r, kind)}</td>
       ${metrics}
       <td class="op-status-cell">${opStatusTag(r, kind)}</td>
       ${dims}
@@ -2075,7 +2106,7 @@ function renderTermData() {
     : `${sortTh("term", "搜索词")}<th>中文翻译</th><th>子品 ASIN</th>`;
   const tail = isAsin ? "" : `<th>匹配</th>`;
   const note = isAsin
-    ? "跨所有广告活动；搜索 ASIN 归因为活动/广告组级，产品/SKU 展示该活动投放产品集合；点击 ASIN/曝光/点击/CTR/花费/CPC/订单可排序。"
+    ? "跨所有广告活动；搜索 ASIN 归因为活动/广告组级，产品/SKU 展示该活动投放产品集合；点击 ASIN/曝光/点击/CTR/花费/CPC/订单可排序；点击「比对」在新页签左右打开 ASIN 与子品 ASIN 商品页。"
     : "跨所有广告活动；搜索词归因为活动/广告组级，产品/SKU 展示该活动投放产品集合；点击搜索词/曝光/点击/CTR/花费/CPC/订单可排序。";
   box.innerHTML = `<div class="sub">${note} 点击搜索词或子 ASIN 可复制，右侧 ↗ 打开亚马逊；操作列为本地标记，不会直接修改赛狐。</div>
   <div class="wrapx"><table class="dt term-table"><thead><tr>

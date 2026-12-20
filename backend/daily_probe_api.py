@@ -28,13 +28,16 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import threading
 import time
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+import requests
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 import config
@@ -1514,3 +1517,201 @@ def retry_search_ops_item(task_id: str, item_id: str) -> Dict[str, Any]:
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result.get("message") or "重试失败")
     return result
+
+
+# ---------------------------------------------------------------------------
+# 亚马逊商品页同源代理：ASIN 比对页左右 iframe 直接嵌入会因 X-Frame-Options
+# 被浏览器拒绝，这里由后端抓取商品页、注入 <base> 并去掉脚本后同源返回。
+# ---------------------------------------------------------------------------
+_AMZ_PAGE_CACHE: Dict[str, Any] = {}
+_AMZ_PAGE_LOCK = threading.Lock()
+_AMZ_PAGE_TTL = 600
+_AMZ_PAGE_MAX = 48
+_AMZ_HOST = "https://www.amazon.co.jp"
+_AMZ_PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "script-src 'none'; frame-ancestors 'self'",
+}
+
+
+def _amz_proxy_error_html(asin: str, detail: str) -> str:
+    link = f"{_AMZ_HOST}/dp/{asin}"
+    return (
+        '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<style>body{margin:0;font:13px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;'
+        'color:#475467;background:#fff;display:flex;align-items:center;justify-content:center;'
+        'min-height:100vh;padding:24px;box-sizing:border-box;text-align:center}'
+        'a{color:#2b5fd0}</style></head><body><div>'
+        f'<b>亚马逊商品页加载失败</b><br>{detail}<br>'
+        f'<a href="{link}" target="_blank" rel="noopener">在新窗口打开 {asin} ↗</a>'
+        '</div></body></html>'
+    )
+
+
+def _extract_swatch_slots(html: str) -> List[Any]:
+    pairs: List[Any] = []
+    seen = set()
+    for m in re.finditer(r'<li\b[^>]*\bdata-asin="([A-Z0-9]{10})"[^>]*>', html):
+        idx_m = re.search(r'data-idxintoggleswatchlist="(\d+)"', m.group(0))
+        if not idx_m:
+            continue
+        key = (m.group(1), idx_m.group(1))
+        if key in seen:
+            continue
+        seen.add(key)
+        pairs.append(key)
+    return pairs
+
+
+def _find_param(raw: str, patterns: List[str]) -> str:
+    for pat in patterns:
+        m = re.search(pat, raw)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _inject_variant_prices(cleaned: str, raw: str, session: Any,
+                           asin: str, headers: Dict[str, str]) -> str:
+    """把规格缩略图下方的骨架价格替换成真实金额（亚马逊原始页面靠脚本异步填）。
+
+    调用商品页同会话的 twister 槽位接口，一次取回同父体全部变体的价格 HTML 并静态注入，
+    这样即使去掉了脚本，分屏里的变体金额也能正常显示。
+    """
+    pairs = _extract_swatch_slots(cleaned)
+    if not pairs:
+        return cleaned
+    ptd = _find_param(raw, [r'"ptd"\s*:\s*"([^"]+)"',
+                            r'productTypeDefinition=([A-Za-z0-9_]+)'])
+    pgid = _find_param(raw, [r'"pgid"\s*:\s*"([^"]+)"',
+                             r'productGroupId=([A-Za-z0-9_]+)'])
+    parent = _find_param(raw, [r'"parentAsin"\s*:\s*"([A-Z0-9]{10})"',
+                               r'parentAsin=([A-Z0-9]{10})'])
+    params = {
+        "isDimensionSlotsAjax": "1",
+        "asinList": ",".join(a for a, _ in pairs),
+        "vs": "1",
+        "asin": asin,
+        "isPrime": "0",
+        "deviceOs": "unrecognized",
+        "landingAsin": asin,
+        "deviceType": "web",
+        "showFancyPrice": "false",
+        "twisterFlavor": "twisterPlusDesktopConfigurator",
+    }
+    if ptd:
+        params["productTypeDefinition"] = ptd
+    if pgid:
+        params["productGroupId"] = pgid
+    if parent:
+        params["parentAsin"] = parent
+    try:
+        resp = session.get(
+            "https://www.amazon.co.jp/gp/product/ajax/twisterDimensionSlotsDefault",
+            params=params,
+            headers={
+                **headers,
+                "Accept": "*/*",
+                "Referer": f"{_AMZ_HOST}/dp/{asin}?language=ja_JP",
+                "X-Requested-With": "XMLHttpRequest",
+            },
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return cleaned
+        text = resp.text
+    except Exception:  # noqa: BLE001
+        return cleaned
+    slots: Dict[str, str] = {}
+    for chunk in text.split("&&&"):
+        chunk = chunk.strip()
+        if not chunk.startswith("{"):
+            continue
+        try:
+            obj = json.loads(chunk)
+        except Exception:  # noqa: BLE001
+            continue
+        content = (((obj.get("Value") or obj.get("value") or {})
+                    .get("content")) or {})
+        if not isinstance(content, dict):
+            continue
+        slot = str(content.get("twisterSlotDiv") or "")
+        asin_val = str(obj.get("ASIN") or "")
+        if asin_val and slot:
+            slot = re.sub(r"<script\b[^>]*>.*?</script\s*>", "", slot,
+                          flags=re.I | re.S)
+            slots[asin_val] = slot
+    if not slots:
+        return cleaned
+    for var_asin, idx in pairs:
+        slot = slots.get(var_asin)
+        if not slot:
+            continue
+        pat = re.compile(
+            r'(<div id="dimension-slot-info-' + re.escape(idx) + r'"[^>]*>\s*)'
+            r'<div class="a-section a-spacing-none loading-indicator-1">\s*'
+            r'<div class="a-section"></div>\s*</div>(\s*</div>)',
+            re.S)
+        cleaned = pat.sub(lambda m: m.group(1) + slot + m.group(2),
+                          cleaned, count=1)
+    return cleaned
+
+
+def _clean_amazon_html(raw: str) -> str:
+    html = re.sub(r"<script\b[^>]*>.*?</script\s*>", "", raw, flags=re.I | re.S)
+    html = re.sub(r"<script\b[^>]*?/\s*>", "", html, flags=re.I | re.S)
+    base = f'<base href="{_AMZ_HOST}/" target="_blank">'
+    m = re.search(r"<head\b[^>]*>", html, flags=re.I)
+    if m:
+        html = html[:m.end()] + base + html[m.end():]
+    else:
+        html = base + html
+    return html
+
+
+@router.get("/amazon-page")
+def amazon_product_page(asin: str = Query(...)) -> HTMLResponse:
+    a = re.sub(r"[^A-Za-z0-9]", "", str(asin or "").strip()).upper()
+    if not a or len(a) > 20:
+        raise HTTPException(status_code=400, detail="ASIN 格式不正确")
+    now = time.time()
+    with _AMZ_PAGE_LOCK:
+        hit = _AMZ_PAGE_CACHE.get(a)
+        if hit and now - hit[0] < _AMZ_PAGE_TTL:
+            return HTMLResponse(hit[1], headers=_AMZ_PAGE_HEADERS)
+    url = f"{_AMZ_HOST}/dp/{a}?language=ja_JP"
+    headers = {
+        "User-Agent": config.USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "ja-JP,ja;q=0.9,en;q=0.8",
+        "Cache-Control": "no-cache",
+        "Upgrade-Insecure-Requests": "1",
+    }
+    try:
+        session = requests.Session()
+        pm = config.proxy_map()
+        if pm:
+            session.proxies.update(pm)
+        resp = session.get(url, headers=headers, timeout=20)
+    except Exception as e:  # noqa: BLE001
+        return HTMLResponse(
+            _amz_proxy_error_html(a, f"请求亚马逊失败：{str(e)[:120]}"),
+            status_code=502, headers={"Cache-Control": "no-store"})
+    html = resp.content.decode("utf-8", errors="replace")
+    if resp.status_code != 200 or ("productTitle" not in html and "landingImage" not in html):
+        return HTMLResponse(
+            _amz_proxy_error_html(a, "亚马逊未返回正常商品页（可能需要验证或页面已下架）。"),
+            status_code=502, headers={"Cache-Control": "no-store"})
+    cleaned = _clean_amazon_html(html)
+    try:
+        cleaned = _inject_variant_prices(cleaned, html, session, a, headers)
+    except Exception:  # noqa: BLE001 变体价格补充失败不影响主页面展示
+        pass
+    with _AMZ_PAGE_LOCK:
+        _AMZ_PAGE_CACHE[a] = (now, cleaned)
+        if len(_AMZ_PAGE_CACHE) > _AMZ_PAGE_MAX:
+            oldest = sorted(_AMZ_PAGE_CACHE.items(), key=lambda kv: kv[1][0])
+            for k, _ in oldest[:len(_AMZ_PAGE_CACHE) - _AMZ_PAGE_MAX]:
+                _AMZ_PAGE_CACHE.pop(k, None)
+    return HTMLResponse(cleaned, headers=_AMZ_PAGE_HEADERS)

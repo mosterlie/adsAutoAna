@@ -81,8 +81,32 @@ AMAZON_IMAGE_DELAY_MAX_SEC = 1.0
 AMAZON_IMAGE_TIMEOUT_SEC = 20
 
 
+def _detect_macos_proxy() -> str:
+    """读 macOS 系统代理设置 (scutil --proxy)，与浏览器保持一致"""
+    import re
+    import subprocess
+    try:
+        out = subprocess.run(["scutil", "--proxy"], capture_output=True,
+                             text=True, timeout=3).stdout
+    except Exception:       # noqa: BLE001
+        return ""
+    vals = {}
+    for line in (out or "").splitlines():
+        m = re.match(r"\s*([A-Za-z0-9]+)\s*:\s*(.+)", line)
+        if m:
+            vals[m.group(1)] = m.group(2).strip()
+    for proto in ("HTTPS", "HTTP"):
+        if vals.get(proto + "Enable") != "1":
+            continue
+        host = vals.get(proto + "Proxy") or ""
+        port = vals.get(proto + "Port") or ""
+        if host and port:
+            return f"http://{host}:{port}"
+    return ""
+
+
 def _detect_system_proxy() -> str:
-    """读 Windows 系统代理设置
+    """读系统代理设置
 
     浏览器(含调试 Chrome)自动走系统代理, 而 Python/requests 默认不走,
     两边不一致会导致"浏览器能打开、脚本连不上", 所以这里显式对齐。
@@ -106,7 +130,13 @@ def _detect_system_proxy() -> str:
         if not server:
             return ""
         return server if "://" in server else "http://" + server
-    except Exception:       # noqa: BLE001  非 Windows / 无权限 → 直连
+    except Exception:       # noqa: BLE001  非 Windows / 无权限 → 尝试 macOS 系统代理
+        try:
+            import sys
+            if sys.platform == "darwin":
+                return _detect_macos_proxy()
+        except Exception:   # noqa: BLE001
+            pass
         return ""
 
 
