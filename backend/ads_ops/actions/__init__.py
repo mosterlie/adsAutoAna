@@ -12,6 +12,7 @@ from backend.ads_ops.actions.base import ActionHandler
 from backend.ads_ops.actions.campaign import (ArchiveCampaignHandler,
                                               CreateCampaignHandler)
 from backend.ads_ops.actions.operations import (AddGroupHandler,
+                                                AddKeywordsHandler,
                                                 AddNegativeAsinHandler,
                                                 AddNegativeKeywordHandler,
                                                 AddProductsToGroupHandler,
@@ -36,7 +37,7 @@ HANDLERS: Dict[str, ActionHandler] = {
         SetCampaignBudgetHandler(), SetAdProductStateHandler(),
         AddNegativeKeywordHandler(), AddNegativeAsinHandler(),
         ArchiveNegativeHandler(), AddProductsToGroupHandler(),
-        ArchiveAdProductHandler(), AddGroupHandler(),
+        ArchiveAdProductHandler(), AddGroupHandler(), AddKeywordsHandler(),
         RenameCampaignHandler(), MoveCampaignPortfolioHandler(),
         CreateCampaignHandler(), ArchiveCampaignHandler(),
     )

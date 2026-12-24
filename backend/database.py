@@ -34,6 +34,19 @@ NUMERIC_FIELDS = {
     "maxTopIs", "suggestedBid", "budget", "spend",
 }
 
+# 在线产品排序里的数值字段: 价格/库存/销量等在 raw_json 里可能是数字或数字字符串，
+# 统一 CAST 成数值，避免按字典序排错。
+ONLINE_NUMERIC_FIELDS = {
+    "standardPrice", "landedPrice", "listingPrice", "listingPricing", "discountPrice",
+    "businessPrice", "compSummaryWasPrice", "crawlerStrikethroughPrice", "totalFee",
+    "profitPrice", "profitRate", "salePrices", "yesterdaySalePrice", "adCosts",
+    "yesterdayAdTotalCost", "purchaseCost", "headTripCost", "quantity",
+    "saleNum", "yesterdaySaleNum", "day7SaleNum", "day14SaleNum", "day30SaleNum",
+    "day7AvgSaleNum", "day14AvgSaleNum", "day30AvgSaleNum",
+    "day7SalePrice", "day14SalePrice", "day30SalePrice",
+    "day7AdTotalCost", "day14AdTotalCost", "day30AdTotalCost",
+}
+
 
 def is_safe_field(field: str) -> bool:
     """排序字段是否合法 (仅 JSON 键名形态, 防注入)"""
@@ -1756,13 +1769,33 @@ def get_online_products(page: int = 1, page_size: int = 50, keyword: str = "",
 
     # 父体视角: 需要补「子体价格中位数」; 该值不在 raw_json 里, 排序要在 Python 侧做
     parent_mode = str(((filters or {}).get("isVariation") or [""])[0]) == "1"
-    sort_by_price = parent_mode and order_field == "priceMedian"
+    order_field = str(order_field or "")
+    # 父体行的 parentAsin / parentSku 可能为空, 按展示口径回退到自身 asin / sku
+    parent_exprs = {
+        "parentAsin": "COALESCE(NULLIF(json_extract(raw_json,'$.parentAsin'),''), asin)",
+        "parentSku": ("COALESCE(NULLIF(json_extract(raw_json,'$.parentSku'),''), "
+                      "CASE WHEN is_variation='1' THEN sku ELSE '' END, '')"),
+    }
+    # 父体视图下两个「价格」列都以子体售价中位数作为排序值(父体行 standardPrice 恒为 0)
+    sort_by_price = parent_mode and order_field in ("priceMedian", "standardPrice")
     reverse = str(order_dir).lower() != "asc"
+    direction = "DESC" if reverse else "ASC"
 
-    if order_field and is_safe_field(order_field) and not sort_by_price:
-        direction = "DESC" if str(order_dir).lower() == "desc" else "ASC"
-        if order_field in NUMERIC_FIELDS:
-            order_sql = f" ORDER BY CAST(json_extract(raw_json,'$.{order_field}') AS REAL) {direction}"
+    if order_field in parent_exprs:
+        expr = parent_exprs[order_field]
+        order_sql = (f" ORDER BY ({expr} IS NULL OR {expr} = '') ASC, "
+                     f"{expr} COLLATE NOCASE {direction}")
+    elif order_field == "priceMedian" and not parent_mode:
+        # 子体视图: 价格列展示自身售价(standardPrice→landedPrice→listingPrice), 按同一口径排序
+        expr = ("COALESCE(NULLIF(CAST(json_extract(raw_json,'$.standardPrice') AS REAL), 0), "
+                "NULLIF(CAST(json_extract(raw_json,'$.landedPrice') AS REAL), 0), "
+                "NULLIF(CAST(json_extract(raw_json,'$.listingPrice') AS REAL), 0), 0)")
+        order_sql = f" ORDER BY ({expr} <= 0) ASC, {expr} {direction}"
+    elif order_field and is_safe_field(order_field) and not sort_by_price:
+        if order_field in NUMERIC_FIELDS or order_field in ONLINE_NUMERIC_FIELDS:
+            raw_expr = f"json_extract(raw_json,'$.{order_field}')"
+            order_sql = (f" ORDER BY ({raw_expr} IS NULL OR {raw_expr} = '') ASC, "
+                         f"CAST({raw_expr} AS REAL) {direction}")
         else:
             order_sql = f" ORDER BY json_extract(raw_json,'$.{order_field}') COLLATE NOCASE {direction}"
     else:
@@ -1787,7 +1820,11 @@ def get_online_products(page: int = 1, page_size: int = 50, keyword: str = "",
             d["_price_median"] = hit["price_median"] if hit else 0.0
             d["_price_child_count"] = hit["child_price_count"] if hit else 0
         if sort_by_price:
-            data.sort(key=lambda x: _to_float(x.get("_price_median")), reverse=reverse)
+            # 没有子体价格(中位数为 0)的行固定排最后, 避免升序时混在最前面
+            priced = [x for x in data if _to_float(x.get("_price_median")) > 0]
+            unpriced = [x for x in data if _to_float(x.get("_price_median")) <= 0]
+            priced.sort(key=lambda x: _to_float(x.get("_price_median")), reverse=reverse)
+            data = priced + unpriced
             start = max(0, (page - 1) * page_size)
             data = data[start:start + page_size]
 

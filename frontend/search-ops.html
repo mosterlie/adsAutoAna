@@ -157,6 +157,7 @@ body{background:var(--bg)}
   <div class="pagetabs">
     <div class="ptab" onclick="location.href='/static/daily-probe.html'">查询数据</div>
     <div class="ptab" onclick="location.href='/static/daily-probe.html?tab=termData'">搜索数据</div>
+    <div class="ptab" onclick="location.href='/static/daily-probe.html?tab=orderAnalysis'">出单分析</div>
     <div class="ptab on">指令任务</div>
     <div class="ptab" onclick="location.href='/static/daily-probe.html?tab=collect'">采集数据</div>
     <div class="ptab" onclick="location.href='/static/daily-probe.html?tab=simple'">精简采集</div>
@@ -295,6 +296,7 @@ function groupedInstructionHtml(items, modal = false, taskId = "") {
         </div>
         ${segmentsHtml(x, "ins-segments")}
         ${x.error ? `<div class="ins-error">错误：${esc(x.error)}</div>` : ""}
+        ${x.error_detail ? `<details class="ins-json"><summary>查看失败日志</summary><pre>${esc(JSON.stringify(x.error_detail, null, 2))}</pre></details>` : ""}
         <details class="ins-json">
           <summary>查看 selectors / params</summary>
           <pre>${esc(JSON.stringify({ selectors: x.selector || {}, params: x.params || {} }, null, 2))}</pre>

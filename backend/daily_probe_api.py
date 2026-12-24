@@ -1422,6 +1422,16 @@ def store_parents(campaignId: str = Query(...)) -> Dict[str, Any]:
     return {"items": ads_store.parents_of(campaignId)}
 
 
+@router.get("/orders/analysis")
+def orders_analysis(start: str = "", end: str = "", q: str = "",
+                    targeting_type: str = "", refresh_missing: int = 0) -> Dict[str, Any]:
+    """广告出单分析：按活动+日期返回子 SKU/投放/广告位/搜索词/搜索ASIN/时间归因。"""
+    from backend import order_analysis
+    return order_analysis.order_analysis(
+        start=start, end=end, q=q, targeting_type=targeting_type,
+        refresh_missing=bool(refresh_missing))
+
+
 class SearchOpsTaskRequest(BaseModel):
     items: List[Dict[str, Any]] = Field(default_factory=list)
 

@@ -12,7 +12,8 @@ from backend.ads_ops.actions import HANDLERS
 from backend.ads_ops.actions.base import ActionContext
 from backend.ads_ops.errors import ValidationFailed
 from backend.ads_ops.actions.operations import (
-    AddGroupHandler, AddNegativeAsinHandler, AddNegativeKeywordHandler,
+    AddGroupHandler, AddKeywordsHandler, AddNegativeAsinHandler,
+    AddNegativeKeywordHandler,
     AddProductsToGroupHandler, ArchiveAdProductHandler, ArchiveNegativeHandler,
     MoveCampaignPortfolioHandler, RenameCampaignHandler,
     SetAdProductStateHandler, SetCampaignBudgetHandler,
@@ -239,6 +240,17 @@ class FakeTransport:
             return {"code": 0, "data": ""}
         elif path == "/api/cpcSPManage/product/archive.json":
             next(x for x in r.ad_products if x["id"] == payload["id"])["state"] = "archived"
+        elif path == "sp/create/target/create":
+            for i, k in enumerate(payload.get("keywords") or []):
+                r.targets.append({
+                    "id": f"ti-new-{i}", "targetId": f"t-new-{i}",
+                    "targetText": k["keywordText"], "targetType": "keyword",
+                    "bid": k["bid"], "state": "enabled",
+                    "adGroupId": payload["groupId"],
+                    "keywordText": k["keywordText"],
+                    "matchType": k["matchType"],
+                })
+            return {"code": 0, "data": {"targetList": [], "targetErrMsg": []}}
         elif path == "ad/sp/create":
             gid = "g-new"
             r.groups.append({"ad_group_id": gid, "id": "gi-new", "name": payload["spGroupInfo"]["name"],
@@ -390,6 +402,24 @@ def test_add_group(ctx):
         {"name": "GR_新组", "default_bid": 10,
          "products": [{"asin": "B0NEW"}], "targeting_type": "auto"})
     assert any(x["name"] == "GR_新组" for x in ctx.resolver.groups)
+
+
+def test_add_keywords(ctx, monkeypatch):
+    monkeypatch.setattr("backend.ads_ops.term_apply._uid",
+                        lambda transport: "402058")
+    run(AddKeywordsHandler(), ctx,
+        {"campaign_id": "c1", "group": "GR_测试_B0TEST"},
+        {"keywords": [
+            {"keyword_text": "新关键词", "match_type": "broad", "bid": 30},
+            {"keyword_text": "新关键词", "match_type": "exact", "bid": 30},
+        ]})
+    assert any(x["keywordText"] == "新关键词" and x["matchType"] == "exact"
+               for x in ctx.resolver.targets)
+    call = next(c for c in ctx.transport.calls
+                if c[1] == "sp/create/target/create")
+    assert call[2]["groupId"] == "g1"
+    assert call[2]["campaignId"] == "c1"
+    assert len(call[2]["keywords"]) == 2
 
 
 def test_rename_campaign(ctx):

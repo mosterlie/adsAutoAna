@@ -93,6 +93,7 @@ SELECTOR_SCHEMAS: Dict[str, Dict[str, Any]] = {
     "add_products_to_group": GROUP_SELECTOR,
     "archive_ad_product": PRODUCT_SELECTOR,
     "add_group": CAMPAIGN_SELECTOR,
+    "add_keywords": GROUP_SELECTOR,
     "rename_campaign": CAMPAIGN_SELECTOR,
     "move_campaign_portfolio": CAMPAIGN_SELECTOR,
     "create_campaign": {"type": "object", "additionalProperties": False},
@@ -172,6 +173,13 @@ PARAM_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "name": {"type": "string"}, "default_bid": {"type": "number"},
             "products": {"type": "array", "items": {"type": "object"}},
             "targeting_type": {"type": "string", "enum": ["auto", "manual"]},
+        },
+    },
+    "add_keywords": {
+        "type": "object",
+        "properties": {
+            "keywords": {"type": "array", "items": {"type": "object"}},
+            "targetings": {"type": "array", "items": {"type": "object"}},
         },
     },
     "rename_campaign": {

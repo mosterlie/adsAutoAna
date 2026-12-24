@@ -1519,6 +1519,123 @@ function Po(row, trend, source) {
 另外：`button` 选择器取不到「添加」按钮（实际是 **`<span>`**），
 Playwright 的 `fr.locator("button:has-text('添加')")` 返回 0，必须用坐标点击。
 
+## 23. 广告创建页商品搜索接口（productRightSpPageListSearch）
+
+**用途**：广告创建页「添加推广的广告产品」的搜索接口（搜索 / 输入列表共用；本节讲搜索 tab）。
+也可用于批量查「某个父 SKU 下哪些子 SKU 满足加广告条件、但还没打广告」。
+
+**页面**：`cpc-vue3/web/cpc-vue3/ad-create/index.html`（创建广告活动 → 广告组 → 添加推广的广告产品）
+
+```http
+POST https://www.sellfox.com/api/gw/sellfox/sellfox-cpc/api/sellfox/product/productRightSpPageListSearch
+Content-Type: application/json
+Referer: https://www.sellfox.com/cpc-vue3/web/cpc-vue3/ad-create/index.html
+```
+
+### 23.1 请求体
+
+```json
+{
+  "pageNo": 1,
+  "pageSize": 20,
+  "shopId": "711811",
+  "searchField": "msku",
+  "searchValue": "ll049",
+  "searchType": "blur",
+  "onlineStatus": "",
+  "orderType": "desc",
+  "type": "sp"
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `pageNo` / `pageSize` | 分页；页面默认 20 条/页 |
+| `shopId` | 店铺 id（字符串） |
+| `searchField` | `asin` / `msku` / `title`（界面下拉只有这三项，没有 `parentSku`） |
+| `searchValue` | 搜索内容；ASIN/MSKU 支持逗号拼接多个值（输入列表 tab 用 `search:true` 走同一接口） |
+| `searchType` | `blur`（模糊）/ `exact`（精确）；**按父 SKU 搜索必须用 `blur`** |
+| `onlineStatus` | 对应界面「可售状态」：`""`=全部，单个可选 `Active` / `InActive`；多选/未选时前端都传空串 |
+| `orderType` | `desc` / `asc`（按创建时间） |
+| `type` | 广告类型，SP 传 `sp` |
+
+### 23.2 响应结构
+
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": {
+    "pageNo": 1, "pageSize": 20, "totalPage": 1, "totalSize": 4,
+    "rows": [
+      {
+        "id": 60505943, "shopId": 711811,
+        "sku": "ll049-A-a", "asin": "B0HQRMQ1RL",
+        "onlineStatus": "Active",
+        "title": "...", "imgUrl": "...", "domain": "www.amazon.co.jp",
+        "price": "37632.00", "standardPriceCurrency": "JPY",
+        "batchCreateParentAsin": "B0HQR33B82",
+        "isMeetConditions": false,
+        "childList": [
+          {
+            "id": 60505727, "shopId": 711811,
+            "sku": "ll049-A-b", "asin": "B0HQRD2C7K",
+            "onlineStatus": "Active",
+            "isMeetConditions": false,
+            "price": "38136.00",
+            "batchCreateParentAsin": "B0HQR33B82"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+字段口径：
+
+| 字段 | 说明 |
+|---|---|
+| `rows[]` | 搜索命中的产品行；**按父 SKU 搜时是逐个子体行，不是父体行** |
+| `rows[].childList[]` | 多变体商品的兄弟子体列表（含自己）；单品为空 / 不返回 |
+| `rows[].batchCreateParentAsin` | 真正的父 ASIN（如 `B0HQR33B82`） |
+| `id` | 产品库 id（与在线产品 `product/pageList` 的 `rows[].id` 同源） |
+| `sku` / `asin` | 子体 MSKU / 子体 ASIN |
+| `onlineStatus` | 子品上下架状态：`Active`=可售，`InActive`=不可售；前端缺失或其它值默认按不可售显示 |
+| `isMeetConditions` | **是否满足加广告条件**：`true` 才能添加为广告产品；`false` 界面显示「不符合条件」，且不返回原因 |
+| `price` / `standardPriceCurrency` | 售价 / 币种 |
+
+> 该接口**没有**「已禁止显示搜索结果 / 搜索抑制 / Listing 状态」字段，只有赛狐的 `onlineStatus` 和广告资格 `isMeetConditions`。
+
+### 23.3 按父 SKU 搜索的实测行为（2026-12-20，店铺 711811）
+
+| 请求 | 结果 |
+|---|---|
+| `searchField:"msku"`, `searchValue:"ll049"`, `searchType:"exact"` | `totalSize=0`（精确匹配不到父 SKU） |
+| `searchField:"msku"`, `searchValue:"ll049"`, `searchType:"blur"` | `totalSize=4`，`rows` 是 4 个子体行（`ll049-A-a/-b/-c/-d`），每行 `childList` 都是同样 4 个兄弟 |
+| `searchField:"msku"`, `searchValue:"ll049-A-b"`, `searchType:"exact"` | `totalSize=1`，行是 `B0HQRD2C7K / ll049-A-b`，`childList` 仍是 4 个兄弟 |
+
+`ll049`（父 ASIN `B0HQR33B82`）4 个子体实测：`onlineStatus` 均为 `Active`（界面显示「可售」），
+`isMeetConditions` 均为 `false`（界面同时显示「不符合条件」）。  
+→ **「可售」不等于「可投放」**：界面状态看 `onlineStatus`，能否加广告看 `isMeetConditions`。
+
+### 23.4 用于查「子 SKU 满足加广告条件但没打广告」
+
+1. 按父 SKU 调本接口：`searchField:"msku"` + `searchType:"blur"` + `searchValue:"<父SKU>"`。
+2. 从 `rows` / `childList` 按 `batchCreateParentAsin` 归组，按 `asin + sku` 去重，得到全部子 SKU。
+3. 过滤 `onlineStatus == "Active"` 且 `isMeetConditions === true` 的子 SKU。
+4. 再与广告产品列表（如 `getAdProductList` / 本地广告产品事实表）比对 `asin` / `sku`，
+   不在广告产品里的即「满足加广告条件但还没打广告」。
+
+### 23.5 代码引用
+
+- `backend/ad_creator/sellfox_products.py:23`：`LIST_API = "product/productRightSpPageListSearch"`；
+  当前按 `searchField:"asin"` 拉取，`onlineStatus:""`。
+- `backend/ads_ops/resolver.py:462-475`：`live_products()` 用同一接口，`searchField:"asin"`、
+  `onlineStatus:"Active"`，并把父行 `childList` 展开为子体。
+- 若要新增「按父 SKU 查可投放子体」，注意返回 `rows` 是子体行 + `childList` 含兄弟重复，
+  需按 `batchCreateParentAsin` / `asin+sku` 去重；且 `searchType` 必须用 `blur`。
+
 ## 附：相关文件
 
 | 文件 | 说明 | 是否入库 |

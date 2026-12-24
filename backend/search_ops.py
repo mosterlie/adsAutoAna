@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import uuid
@@ -15,7 +16,70 @@ from typing import Any, Dict, List, Optional
 
 from backend import ads_store
 from backend.ads_ops.campaign_groups import CampaignGroupsService
+from backend.ads_ops.errors import AdsActionError
 from backend.ads_ops.executor import Executor
+
+LOGGER = logging.getLogger("search_ops")
+_REASON_KEYS = ("groupErrMsg", "campaignErrMsg", "targetErrMsg", "errMsgList",
+                "errMsg", "errorMsg", "msg", "message", "error", "reason")
+
+
+def _collect_reasons(obj: Any, out: List[str], depth: int = 0) -> None:
+    """从赛狐子响应里递归提取业务原因（如 groupResp.groupErrMsg=名称已存在）。"""
+    if depth > 6 or len(out) >= 4:
+        return
+    if isinstance(obj, dict):
+        for key in _REASON_KEYS:
+            if key in obj:
+                _collect_reasons(obj[key], out, depth + 1)
+        for key, value in obj.items():
+            if key not in _REASON_KEYS and isinstance(value, (dict, list)):
+                _collect_reasons(value, out, depth + 1)
+    elif isinstance(obj, list):
+        for value in obj[:4]:
+            _collect_reasons(value, out, depth + 1)
+    elif isinstance(obj, str):
+        text = obj.strip()
+        if text and text not in out and len(text) <= 200:
+            out.append(text)
+
+
+def _error_detail(exc: BaseException) -> Dict[str, Any]:
+    if isinstance(exc, AdsActionError):
+        return exc.to_dict()
+    return {"ok": False, "status": "error", "error": "error",
+            "message": str(exc)[:500], "details": {}}
+
+
+def _error_summary(exc: BaseException) -> str:
+    """错误主信息 + 赛狐返回的具体原因，例如：追加广告组失败：名称已存在。"""
+    msg = str(getattr(exc, "message", "") or exc) or exc.__class__.__name__
+    details = getattr(exc, "details", None) or {}
+    reasons: List[str] = []
+    _collect_reasons(details, reasons)
+    reasons = [r for r in reasons if r != msg]
+    if reasons:
+        return f"{msg}：{'；'.join(reasons[:3])}"[:500]
+    return msg[:500]
+
+
+def _log_failure(task_id: str, item: Dict[str, Any], exc: BaseException,
+                 stage: str = "execute") -> Dict[str, Any]:
+    """失败时打印完整日志，并返回可写入任务记录的摘要/详情。"""
+    summary = _error_summary(exc)
+    detail = _error_detail(exc)
+    LOGGER.error(
+        "[search_ops] 指令执行失败 task=%s item=%s action=%s term=%s "
+        "campaign=%s(%s) group=%s stage=%s error=%s details=%s",
+        task_id, item.get("id"), item.get("action"), item.get("term"),
+        item.get("campaign_name") or item.get("source_campaign_name") or "",
+        item.get("campaign_id") or item.get("source_campaign_id") or "",
+        item.get("group_name") or "", stage, summary,
+        json.dumps(detail.get("details") or {}, ensure_ascii=False,
+                   default=str)[:1500],
+        exc_info=not isinstance(exc, AdsActionError),
+    )
+    return {"summary": summary, "detail": detail}
 
 
 def _ensure_table(conn) -> None:
@@ -129,20 +193,46 @@ def _cheapest_children(conn, parent: str, limit: int = 5) -> List[Dict[str, Any]
     return out[:limit]
 
 
-def _manual_campaign(campaign_name: str) -> Optional[Dict[str, Any]]:
+def _live_overview() -> Dict[str, Any]:
+    try:
+        return CampaignGroupsService().load() or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _manual_campaign(campaign_name: str,
+                     campaigns: Optional[List[Dict[str, Any]]] = None
+                     ) -> Optional[Dict[str, Any]]:
     """只有目标活动名称完全一致，才算已存在手工活动。"""
     target = str(campaign_name or "").strip()
     if not target:
         return None
-    try:
-        campaigns = CampaignGroupsService().load().get("campaigns") or []
-    except Exception:  # noqa: BLE001
-        campaigns = []
+    if campaigns is None:
+        raw = _live_overview().get("campaigns")
+        campaigns = raw if isinstance(raw, list) else []
     for c in campaigns:
         name = str(c.get("campaign_name") or c.get("name") or "").strip()
         if (str(c.get("targeting_type") or "").lower() == "manual"
                 and name == target):
             return c
+    return None
+
+
+def _existing_group(campaign_id: str, group_name: str,
+                    groups: Optional[List[Dict[str, Any]]] = None
+                    ) -> Optional[Dict[str, Any]]:
+    """检查目标手工活动下是否已有同名广告组（含已归档则忽略）。"""
+    target = str(group_name or "").strip()
+    if not campaign_id or not target:
+        return None
+    if groups is None:
+        raw = _live_overview().get("groups")
+        groups = raw if isinstance(raw, list) else []
+    for g in groups:
+        if (str(g.get("campaign_id") or "") == str(campaign_id)
+                and str(g.get("group_name") or "").strip() == target
+                and str(g.get("state") or "").lower() != "archived"):
+            return g
     return None
 
 
@@ -248,7 +338,11 @@ def _manual_instructions(conn, item: Dict[str, Any], kind: str) -> List[Dict[str
     group_name = _manual_group_name(product_label, parent or "UNKNOWN")
     campaign_name = _manual_campaign_name(product_label, parent or "UNKNOWN")
     # 只按目标活动名称完全匹配；模糊包含父 ASIN 的旧活动不算已存在。
-    manual = _manual_campaign(campaign_name)
+    overview = _live_overview()
+    manual = _manual_campaign(campaign_name, overview.get("campaigns") or [])
+    manual_group = (_existing_group(str(manual.get("campaign_id") or ""),
+                                    group_name, overview.get("groups") or [])
+                    if manual else None)
     detail_parts = []
     for x in products:
         asin = str(x.get("asin") or "")
@@ -269,6 +363,41 @@ def _manual_instructions(conn, item: Dict[str, Any], kind: str) -> List[Dict[str
     source_campaign = item.get("campaign_name") or cid
     if manual:
         cid2 = str(manual.get("campaign_id") or "")
+        manual_name = manual.get("campaign_name") or cid2
+        if manual_group:
+            return [{
+                "id": "ins_" + uuid.uuid4().hex[:10],
+                "action": "add_keywords",
+                "label": "手工活动追加投放",
+                "kind": kind,
+                "campaign_id": cid2,
+                "campaign_name": manual_name,
+                "source_campaign_id": cid,
+                "source_campaign_name": item.get("campaign_name") or cid,
+                "group_id": str(manual_group.get("amazon_group_id")
+                                or manual_group.get("group_id") or ""),
+                "source_group_id": item.get("group_id") or "",
+                "group_name": group_name,
+                "term": term,
+                "selector": {"campaign_id": cid2, "group": group_name},
+                "params": target_params,
+                "sections": [
+                    ["操作", "已有广告组追加关键词" if kind == "keyword"
+                     else "已有广告组追加商品投放"],
+                    ["来源自动活动", f"{source_campaign}（{cid}）"],
+                    ["已有手工活动", f"{manual_name}（{cid2}）"],
+                    ["已有广告组", group_name],
+                    ["新增投放", target_detail],
+                ],
+                "detail": (
+                    f"来源自动活动：「{source_campaign}」（campaignId={cid}）；"
+                    f"已找到名称完全匹配的手工活动「{manual_name}」"
+                    f"（campaignId={cid2}）；广告组「{group_name}」已存在，"
+                    f"不再重复建组，直接向该组新增{target_detail}。"
+                ),
+                "status": "pending",
+                "executed": False,
+            }]
         params = {
             "name": group_name,
             "default_bid": 30,
@@ -282,7 +411,7 @@ def _manual_instructions(conn, item: Dict[str, Any], kind: str) -> List[Dict[str
             "label": "手工活动追加组",
             "kind": kind,
             "campaign_id": cid2,
-            "campaign_name": manual.get("campaign_name") or cid2,
+            "campaign_name": manual_name,
             "source_campaign_id": cid,
             "source_campaign_name": item.get("campaign_name") or cid,
             "group_id": "",
@@ -294,7 +423,7 @@ def _manual_instructions(conn, item: Dict[str, Any], kind: str) -> List[Dict[str
             "sections": [
                 ["操作", "已有手工活动追加组"],
                 ["来源自动活动", f"{source_campaign}（{cid}）"],
-                ["已有手工活动", f"{manual.get('campaign_name') or cid2}（{cid2}）"],
+                ["已有手工活动", f"{manual_name}（{cid2}）"],
                 ["父 ASIN", parent or "未识别"],
                 ["新广告组", group_name],
                 ["组默认竞价", "¥30"],
@@ -304,7 +433,7 @@ def _manual_instructions(conn, item: Dict[str, Any], kind: str) -> List[Dict[str
             "detail": (
                 f"来源自动活动：「{source_campaign}」（campaignId={cid}）；"
                 f"已找到名称完全匹配的手工活动"
-                f"「{manual.get('campaign_name') or cid2}」（campaignId={cid2}）；"
+                f"「{manual_name}」（campaignId={cid2}）；"
                 f"在该手工活动下追加广告组「{group_name}」，"
                 f"组默认竞价 ¥30；推广子 ASIN（最多 5 个）：{detail_products}；"
                 f"新增{target_detail}。"
@@ -394,7 +523,16 @@ def create_task(items: List[Dict[str, Any]]) -> Dict[str, Any]:
                 try:
                     plan_items.extend(_manual_instructions(conn, item, kind))
                 except Exception as exc:  # noqa: BLE001
-                    warnings.append(f"{term} 手工活动计划失败：{str(exc)[:160]}")
+                    summary = _error_summary(exc)
+                    detail = _error_detail(exc)
+                    warnings.append(f"{term} 手工活动计划失败：{summary}")
+                    LOGGER.error(
+                        "[search_ops] 生成指令失败 stage=plan term=%s campaign=%s(%s) "
+                        "error=%s details=%s",
+                        term, item.get("campaign_name") or "", cid, summary,
+                        json.dumps(detail.get("details") or {}, ensure_ascii=False,
+                                   default=str)[:1500],
+                        exc_info=not isinstance(exc, AdsActionError))
         task_id = "op_" + datetime.now().strftime("%Y%m%d%H%M%S") + "_" + uuid.uuid4().hex[:6]
         plan = {
             "task_id": task_id,
@@ -689,6 +827,7 @@ def retry_item(task_id: str, item_id: str) -> Dict[str, Any]:
 
     item["status"] = "running"
     item.pop("error", None)
+    item.pop("error_detail", None)
     conn = ads_store.get_conn()
     try:
         ads_store.init(conn)
@@ -703,11 +842,14 @@ def retry_item(task_id: str, item_id: str) -> Dict[str, Any]:
         item["executed"] = True
         item["status"] = "done"
         item["error"] = ""
+        item.pop("error_detail", None)
         item["retry_result"] = result
         retry_ok = True
     except Exception as exc:  # noqa: BLE001
+        info = _log_failure(task_id, item, exc, "retry")
         item["status"] = "failed"
-        item["error"] = str(exc)[:300]
+        item["error"] = info["summary"]
+        item["error_detail"] = info["detail"]
         retry_ok = False
 
     items = plan.get("items") or []
@@ -728,8 +870,11 @@ def retry_item(task_id: str, item_id: str) -> Dict[str, Any]:
         conn.commit()
     finally:
         conn.close()
+    message = "重试成功" if retry_ok else f"重试失败：{item.get('error') or ''}"
     return {"ok": retry_ok, "task_id": task_id, "item_id": item_id,
-            "status": task_status, "message": "重试成功" if retry_ok else "重试失败",
+            "status": task_status, "message": message,
+            "error": item.get("error") or "",
+            "error_detail": item.get("error_detail") or {},
             "task": get_task(task_id)}
 
 
@@ -755,17 +900,26 @@ def confirm_task(task_id: str) -> Optional[Dict[str, Any]]:
             continue
         try:
             results.append({"id": item.get("id"), "ok": True,
+                            "action": item.get("action"), "term": item.get("term"),
                             "result": _execute_item(item)})
             item["executed"] = True
             item["status"] = "done"
+            item["error"] = ""
+            item.pop("error_detail", None)
         except Exception as exc:  # noqa: BLE001
+            info = _log_failure(task_id, item, exc, "confirm")
             item["status"] = "failed"
-            item["error"] = str(exc)[:300]
+            item["error"] = info["summary"]
+            item["error_detail"] = info["detail"]
             results.append({"id": item.get("id"), "ok": False,
-                            "error": str(exc)[:300]})
-    ok = sum(1 for x in results if x.get("ok"))
-    failed = len(results) - ok
-    status = "done" if failed == 0 else ("partial" if ok else "failed")
+                            "action": item.get("action"), "term": item.get("term"),
+                            "error": info["summary"],
+                            "message": info["summary"],
+                            "details": info["detail"].get("details") or {},
+                            "error_detail": info["detail"]})
+    executed_items = [x for x in items if x.get("executed")]
+    status = ("done" if len(executed_items) == len(items) and items
+              else ("partial" if executed_items else "failed"))
     conn = ads_store.get_conn()
     try:
         ads_store.init(conn)

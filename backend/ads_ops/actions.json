@@ -157,6 +157,14 @@
       "idempotent": false, "rollback": "归档该组", "limits": {"min_interval_sec": 2}
     },
     {
+      "name": "add_keywords", "level": "L2", "doc": "§21.3.1", "verified": true,
+      "intent": ["加关键词", "给已有广告组加词", "手工活动追加投放", "已有组添加投放"],
+      "desc": "给已有广告组追加关键词或商品投放（异步生效，后续读回校验）",
+      "endpoint": "sp/create/target/create", "gateway": "gw", "method": "POST", "encoding": "json",
+      "ids": {"campaignId": {"kind": "campaign_amazon"}, "groupId": {"kind": "group_amazon"}},
+      "idempotent": false, "rollback": "赛狐不自动回滚，必要时按关键词归档", "limits": {}
+    },
+    {
       "name": "create_campaign", "level": "L3", "doc": "§2 / §21.2", "verified": true,
       "handler": "campaign.create", "executor": "backend.ads_ops.executor",
       "confirm_required": true,

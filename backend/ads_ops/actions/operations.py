@@ -20,7 +20,8 @@ from backend.ads_ops.actions.base import (ActionContext, ActionHandler,
 from backend.ads_ops.errors import (AlreadyInState, NameConflict, NotFound,
                                     SellerAPIError, ValidationFailed,
                                     VerificationFailed)
-from backend.ads_ops.schema import (AddGroupParams, AddProductsParams,
+from backend.ads_ops.schema import (AddGroupParams, AddKeywordsParams,
+                                    AddProductsParams,
                                     ArchiveNegativeParams, BidParams,
                                     BudgetParams, GroupBidParams,
                                     MovePortfolioParams, NegativeAsinParams,
@@ -75,6 +76,20 @@ def _same(a: Any, b: Any) -> bool:
         return abs(float(a) - float(b)) < 0.01
     except (TypeError, ValueError):
         return str(a) == str(b)
+
+
+def _bid_text(value: Any) -> str:
+    try:
+        f = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValidationFailed(f"不是有效竞价: {value!r}",
+                               details={"value": value}) from exc
+    if not math.isfinite(f) or f < 0:
+        raise ValidationFailed(f"不是有效竞价: {value!r}",
+                               details={"value": value})
+    if abs(f - round(f)) < 1e-9:
+        return str(int(round(f)))
+    return f"{f:.2f}".rstrip("0").rstrip(".")
 
 
 def _check_expected(actual: Any, expected: Any, label: str) -> None:
@@ -692,6 +707,136 @@ class ArchiveAdProductHandler(OperationHandler):
             raise VerificationFailed("广告产品归档状态读回不一致",
                                      details={"actual": prod.get("state")})
         return {"verified": True, "ad_product": prod}
+
+
+class AddKeywordsHandler(OperationHandler):
+    """给已有广告组追加关键词/商品投放（sp/create/target/create，异步生效）。"""
+
+    action = "add_keywords"
+    level = "L2"
+
+    def prepare(self, ctx, selector, params) -> PreparedAction:
+        p = _model(AddKeywordsParams, params)
+        if not p.keywords and not p.targetings:
+            raise ValidationFailed("keywords 和 targetings 至少提供一个")
+        camp = _campaign(ctx, selector)
+        group = _group(ctx, camp["campaign_id"], selector)
+        group_id = str(group.get("ad_group_id") or "")
+        if not group_id:
+            raise ValidationFailed("广告组缺少 Amazon adGroupId",
+                                   details={"group": group.get("name")})
+        default_bid = _num(group.get("default_bid"), 30) or 30
+        keywords: List[Dict[str, Any]] = []
+        for kw in p.keywords:
+            text = kw.keyword_text.strip()
+            if not text:
+                raise ValidationFailed("关键词不能为空")
+            bid = kw.bid if kw.bid is not None else default_bid
+            keywords.append({
+                "keyword_text": text,
+                "match_type": kw.match_type,
+                "bid": float(bid),
+                "payload": {
+                    "isAdd": True, "keywordText": text,
+                    "keywordTextCn": kw.keyword_text_cn or "",
+                    "matchType": kw.match_type, "sourceBid": "",
+                    "_XID": f"row_{len(keywords) + 1}",
+                    "bid": _bid_text(bid),
+                },
+            })
+        targetings: List[Dict[str, Any]] = []
+        for t in p.targetings:
+            if t.type == "asin" and not t.asin:
+                raise ValidationFailed("商品定位缺少 asin")
+            bid = t.bid if t.bid is not None else default_bid
+            row: Dict[str, Any] = {"type": t.type, "isAdd": True,
+                                   "bid": _bid_text(bid)}
+            for key, value in (("asin", t.asin), ("category", t.category),
+                               ("categoryId", t.category_id),
+                               ("keywordText", t.keyword_text),
+                               ("matchType", t.match_type)):
+                if value:
+                    row[key] = value
+            targetings.append({"type": t.type, "asin": t.asin,
+                               "bid": float(bid), "payload": row})
+        from backend.ads_ops.term_apply import _uid
+        uid = _uid(ctx.transport)
+        payload = {
+            "uid": uid, "shopId": ctx.resolver.shop_id,
+            "campaignId": camp["campaign_id"], "groupId": group_id,
+            "keywordTarget": bool(keywords),
+            "keywords": [x["payload"] for x in keywords],
+            "targetings": [x["payload"] for x in targetings],
+        }
+        return PreparedAction(
+            self.action, self.level,
+            resolved={"campaign_id": camp["campaign_id"],
+                      "group_id": group_id, "group_name": group["name"]},
+            before={"group_id": group_id, "group_name": group["name"]},
+            after={
+                "keywords": [{k: v for k, v in x.items() if k != "payload"}
+                             for x in keywords],
+                "targetings": [{k: v for k, v in x.items() if k != "payload"}
+                               for x in targetings],
+            },
+            request=_request("gw", "sp/create/target/create", payload,
+                             "json", retry=False),
+            warnings=[],
+            rollback={"available": False,
+                      "reason": "赛狐新增关键词/投放不支持自动回滚，必要时按关键词归档"})
+
+    def execute(self, ctx, prepared, outcome=None):
+        resp = ctx.transport.request(
+            "gw", "sp/create/target/create", prepared.request["payload"],
+            encoding="json", retry=False)
+        data = resp.get("data") if isinstance(resp.get("data"), dict) else {}
+        errors = data.get("targetErrMsg") or data.get("errMsgList") or []
+        if errors:
+            raise SellerAPIError("添加关键词/投放失败",
+                                 details={"targetErrMsg": errors, "data": data})
+        return ExecutionOutcome(status="applied", response=resp,
+                                created={"group_id": prepared.resolved["group_id"]})
+
+    def verify(self, ctx, prepared, outcome):
+        camp_id = prepared.resolved["campaign_id"]
+        group_id = prepared.resolved["group_id"]
+        missing: List[str] = []
+        expected_kw = prepared.after.get("keywords") or []
+        if expected_kw:
+            rows = ctx.resolver.list_targets(camp_id, "keyword")
+            existing = {
+                (str(r.get("keywordText") or ""), str(r.get("matchType") or ""))
+                for r in rows
+                if str(r.get("adGroupId") or "") == group_id
+                and str(r.get("state") or "") != "archived"
+            }
+            for kw in expected_kw:
+                key = (str(kw.get("keyword_text") or ""),
+                       str(kw.get("match_type") or ""))
+                if key not in existing:
+                    missing.append(f"keyword:{key[0]}|{key[1]}")
+        expected_tg = prepared.after.get("targetings") or []
+        if expected_tg:
+            rows = ctx.resolver.list_targets(camp_id, "targeting")
+            blobs = [
+                str(r.get("targetingValue") or r.get("targetText")
+                    or r.get("asin") or "") + " "
+                + json.dumps(r, ensure_ascii=False, default=str)
+                for r in rows
+                if str(r.get("adGroupId") or "") == group_id
+                and str(r.get("state") or "") != "archived"
+            ]
+            for tg in expected_tg:
+                asin = str(tg.get("asin") or "")
+                if asin and not any(asin in blob for blob in blobs):
+                    missing.append(f"targeting:{asin}")
+        if missing:
+            raise VerificationFailed("新增投放读回不完整",
+                                     details={"missing": missing,
+                                              "group_id": group_id})
+        return {"verified": True, "group_id": group_id,
+                "keyword_count": len(expected_kw),
+                "targeting_count": len(expected_tg)}
 
 
 class AddGroupHandler(OperationHandler):

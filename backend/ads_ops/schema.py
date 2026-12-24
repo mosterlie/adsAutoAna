@@ -169,6 +169,13 @@ class AddGroupParams(_StrictModel):
     negative_asins: List[str] = []
 
 
+class AddKeywordsParams(_StrictModel):
+    """给已有广告组追加关键词/商品投放；两者至少提供一个。"""
+
+    keywords: List[KeywordSpec] = Field(default=[], max_length=100)
+    targetings: List[ProductTargetSpec] = Field(default=[], max_length=100)
+
+
 class RenameParams(_StrictModel):
     name: str = Field(min_length=1, max_length=120)
 

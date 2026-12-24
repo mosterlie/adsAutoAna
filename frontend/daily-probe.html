@@ -394,6 +394,103 @@ img.pthumb{width:34px;height:34px;object-fit:contain;border-radius:3px;backgroun
 table.dt td a{color:var(--blue);text-decoration:none}
 table.dt td a:hover{text-decoration:underline}
 .sub{font-size:12px;color:var(--muted);padding:6px 12px;background:#fcfdff;border-bottom:1px solid #f2f4f7}
+/* 出单分析 */
+#panelOrderAnalysis .row select{height:30px;border:1px solid var(--bd-d);border-radius:4px;
+  padding:0 6px;font-size:12.5px;background:#fff;color:var(--txt)}
+.oa-kpis{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:8px;margin-top:10px}
+@media(max-width:1200px){.oa-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:760px){.oa-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.oa-kpi{border:1px solid var(--bd);border-radius:5px;padding:7px 10px;background:#fbfcfe}
+.oa-kpi .k{font-size:11px;color:var(--muted);white-space:nowrap}
+.oa-kpi .v{font-size:16px;font-weight:400;margin-top:2px;color:#1f2937;font-variant-numeric:tabular-nums}
+.oa-kpi.hot .v{color:#087f5b}
+.oa-note{font-size:11.5px;color:var(--muted);line-height:1.6;margin:8px 0;padding:6px 9px;
+  background:#f8fafc;border:1px solid #eef1f5;border-radius:4px}
+.oa-warn{font-size:12px;color:#8a5a00;background:#fff7e6;border-left:3px solid #e8c97a;
+  padding:6px 9px;border-radius:3px;margin:6px 0}
+.oa-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.oa-title{font-size:13px;color:#1f2937;font-weight:400}
+.oa-toggle{height:26px;padding:0 10px;font-size:12px}
+.oa-wrap{max-height:calc(100vh - 350px);min-height:260px;overflow:auto;border:1px solid var(--bd);
+  border-radius:4px;background:#fff;margin-top:8px}
+#panelOrderAnalysis.oa-collapsed .oa-wrap{max-height:calc(100vh - 170px)}
+.oa-wrap table.dt{width:max-content;min-width:100%}
+.oa-wrap thead th{position:sticky;top:0;z-index:3;background:#f8fafc;position:sticky}
+.oa-wrap table.dt td{vertical-align:top;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oa-wrap .oa-wrap-text{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal;line-height:1.45}
+.oa-chip{display:inline-block;padding:1px 7px;border-radius:10px;line-height:1.45;white-space:nowrap;font-weight:400;margin-right:3px;background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;font-size:11px}
+.oa-chip.oa-chip-top{background:#dbeafe;border-color:#93c5fd;color:#1d4ed8}
+.oa-chip.oa-chip-rest{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
+.oa-chip.oa-chip-page{background:#ffedd5;border-color:#fdba74;color:#c2410c}
+.oa-chip.oa-chip-off{background:#f1f5f9;border-color:#cbd5e1;color:#475569}
+.oa-chip.oa-chip-m-close{background:#dbeafe;border-color:#93c5fd;color:#1d4ed8}
+.oa-chip.oa-chip-m-loose{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
+.oa-chip.oa-chip-m-sub{background:#ffedd5;border-color:#fdba74;color:#c2410c}
+.oa-chip.oa-chip-m-com{background:#ccfbf1;border-color:#5eead4;color:#0f766e}
+.oa-chip.oa-chip-m-broad{background:#fce7f3;border-color:#f9a8d4;color:#be185d}
+.oa-chip.oa-chip-m-phrase{background:#fef3c7;border-color:#fcd34d;color:#92400e}
+.oa-chip.oa-chip-m-exact{background:#e0e7ff;border-color:#a5b4fc;color:#3730a3}
+.oa-chip.oa-chip-m-other{background:#f1f5f9;border-color:#cbd5e1;color:#475569}
+.oa-col-resizer{position:absolute;top:0;right:0;width:8px;height:100%;cursor:col-resize;z-index:8;touch-action:none}
+.oa-col-resizer::after{content:"";position:absolute;right:1px;top:2px;bottom:2px;width:2px;background:transparent;border-radius:1px}
+.oa-col-resizer:hover::after{background:#93c5fd}
+body.oa-resizing,body.oa-resizing *{cursor:col-resize!important;user-select:none!important}
+.oa-wrap .oa-main{font-size:12.5px;color:#1f2937;font-weight:400;max-width:none;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;display:block}
+.oa-wrap .oa-sub{font-size:11px;color:var(--muted);margin-top:2px;max-width:none;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;display:block}
+.oa-wrap .oa-time{font-weight:400;color:#64748b}
+.oa-wrap .oa-camp{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.oa-wrap .oa-srch{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.oa-srch-item{display:flex;flex-direction:column;align-items:stretch;gap:2px;margin-bottom:4px;min-width:0;max-width:100%}
+.oa-srch-item:last-child{margin-bottom:0}
+.oa-srch-line{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.oa-srch-line .oa-srch{flex:0 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oa-srch-line .jump-btn{flex:0 0 auto}
+.oa-zh{font-size:10.5px;line-height:1.35;color:#64748b;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.oa-zh-pending{color:#94a3b8;font-style:italic}
+.oa-wrap .oa-srch-term{padding:0 3px;border-radius:3px;font-weight:400}
+.oa-badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap}
+.oa-badge.auto{background:#e8f7ef;color:#087f5b}
+.oa-badge.manual{background:#eef2ff;color:#3b5bdb}
+.oa-badge.missing{background:#fdecec;color:#c0392b}
+.oa-wrap td.oa-orders{color:#087f5b;font-weight:400;background:#f3fbf6}
+.oa-wrap td.oa-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.oa-empty{color:var(--muted);font-size:13px;padding:24px;text-align:center}
+.oa-wrap tr.oa-grp-parent td{background:#d6e4ff;border-left:4px solid #2563eb;border-top:1px solid #93b4f5;padding:8px 10px;font-size:13px;color:#173a8a;font-weight:400}
+.oa-wrap tr.oa-grp-child td{background:#ffe0c2;border-left:4px solid #ea580c;border-top:1px solid #fbc9a4;padding:6px 10px 6px 28px;font-size:12.5px;color:#5c2c00;font-weight:400}
+.oa-wrap tr.oa-grp-child .muted{color:#8a4a00!important}
+.oa-wrap tr.oa-grp-child .oa-grp-sum{color:#6b3400}
+.oa-wrap tr.oa-grp-child .oa-grp-sum b{color:#c2410c}
+.oa-wrap tr.oa-grp-child .oa-grp-toggle{color:#8a4a00}
+.oa-wrap tr.oa-grp-child .copy-text:hover{color:#c2410c}
+.oa-merged-table td.oa-merged-parent,.oa-merged-table td.oa-merged-child{background:#fff;border-left:0;border-right:1px solid #e5e7eb;color:#1f2937;vertical-align:middle!important}
+.oa-merged-table td.oa-merged-parent .oa-merged-asin,.oa-merged-table td.oa-merged-child .oa-merged-asin{color:#6b7280}
+.oa-merged-table td.oa-merged-parent .oa-main,.oa-merged-table td.oa-merged-child .oa-main{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oa-merged-table td.oa-merged-parent .oa-sub,.oa-merged-table td.oa-merged-child .oa-sub{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oa-merged-sum{font-size:11px;line-height:1.5;color:#475467;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oa-merged-table td{border-bottom:1px solid #e5e7eb;padding:4px 8px}
+.oa-merged-table td.oa-merged-parent,.oa-merged-table td.oa-merged-child{padding:5px 8px!important;line-height:1.35;vertical-align:middle!important}
+.oa-merged-head{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.oa-merged-name{font-size:12.5px;font-weight:700;color:#111827;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oa-merged-asin{font-size:11px;color:#475467;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oa-merged-parent .oa-merged-asin{color:#3b5bdb}
+.oa-merged-child .oa-merged-asin{color:#9a3412}
+.oa-merged-label{font-size:11px;color:#475467;margin-top:1px}
+.oa-merged-sum{font-size:10.5px;line-height:1.35;color:#475467;margin-top:2px;white-space:normal}
+.oa-merged-single .oa-merged-asin{margin-left:4px}
+.oa-wrap tr.oa-grp-parent,.oa-wrap tr.oa-grp-child{cursor:pointer}
+.oa-wrap tr.oa-grp-parent:hover td{background:#c9dcff}
+.oa-wrap tr.oa-grp-child:hover td{background:#ffd6b0}
+.oa-grp-toggle{display:inline-block;width:14px;color:#64748b;font-size:12px;transition:transform .15s;transform-origin:center}
+.oa-grp-parent.collapsed .oa-grp-toggle,.oa-grp-child.collapsed .oa-grp-toggle{transform:rotate(-90deg)}
+.oa-grp-tag{display:inline-block;padding:1px 6px;border-radius:9px;font-size:10.5px;font-weight:700;margin-right:5px;vertical-align:1px}
+.oa-grp-tag.parent{background:#2563eb;color:#fff}
+.oa-grp-tag.child{background:#ea580c;color:#fff}
+.oa-grp-name{font-weight:700;color:#111827}
+.oa-grp-sum{float:right;font-size:12px;font-weight:500;color:#475467;white-space:nowrap}
+.oa-grp-sum b{color:#087f5b;font-weight:400}
+.oa-order-row td{background:#fff}
 </style>
 </head>
 <body>
@@ -417,6 +514,7 @@ table.dt td a:hover{text-decoration:underline}
   <div class="pagetabs">
     <div class="ptab on" id="tabQuery" onclick="switchTab('query')">查询数据</div>
     <div class="ptab" id="tabTermData" onclick="switchTab('termData')">搜索数据</div>
+    <div class="ptab" id="tabOrderAnalysis" onclick="switchTab('orderAnalysis')">出单分析</div>
     <div class="ptab" id="tabSearchOps" onclick="location.href='/search-ops'">指令任务</div>
     <div class="ptab" id="tabCollect" onclick="switchTab('collect')">采集数据</div>
     <div class="ptab" id="tabSimple" onclick="switchTab('simple')">精简采集</div>
@@ -568,6 +666,45 @@ table.dt td a:hover{text-decoration:underline}
     </div>
     <div id="termDataWrap">
       <div class="empty">选择日期后查询，数据跨所有广告活动，按广告花费从高到低排序。</div>
+    </div>
+  </div>
+
+  <!-- ========== 出单分析 ========== -->
+  <div class="panel" id="panelOrderAnalysis" style="display:none">
+    <div class="oa-toolbar">
+      <b class="oa-title">出单分析</b>
+      <button class="btn ghost oa-toggle" id="oaToggle" type="button" title="收起上方筛选区，增大列表显示区域">收起筛选 ▲</button>
+      <button class="btn ghost oa-toggle" id="oaViewToggle" type="button" title="切换 归集视图 / 合并单元格视图">合并单元格视图</button>
+      <span class="muted" id="oaInfo" style="font-size:12.5px"></span>
+    </div>
+    <div id="oaFilters">
+      <div class="row">
+        <div class="fld"><label>开始日期</label><input type="date" id="oaStart"></div>
+        <div class="fld"><label>结束日期</label><input type="date" id="oaEnd"></div>
+        <div class="fld"><label>活动类型</label>
+          <select id="oaType">
+            <option value="">全部</option>
+            <option value="auto">自动活动</option>
+            <option value="manual">手动活动</option>
+          </select>
+        </div>
+        <div class="fld"><label>筛选</label>
+          <input type="text" id="oaSearch" placeholder="父SKU / 子SKU / ASIN / 活动 / 搜索词">
+        </div>
+        <button class="btn" id="oaQuery">查询</button>
+        <button class="btn ghost" id="oaRefresh" title="对缺少子SKU/投放/广告位/搜索明细的订单活动日，实时调用赛狐接口补拉并缓存">补拉缺失明细</button>
+        <button class="btn ghost" id="oaExpandAll" type="button">展开全部</button>
+        <button class="btn ghost" id="oaCollapseAll" type="button">收起全部</button>
+      </div>
+      <div class="oa-kpis" id="oaKpis"></div>
+      <div class="oa-note">
+        按 <b>父 SKU → 子 SKU → 订单</b> 归集展示；订单为赛狐/亚马逊按维度回传的归因聚合结果（没有单笔订单号/买家，时间精确到报表日期/小时桶）；
+        搜索词与搜索 ASIN 互斥，一笔转化只落在其中一个维度；自动投放匹配位缺失时会由搜索 matchType 推断。
+      </div>
+      <div id="oaWarn"></div>
+    </div>
+    <div class="oa-wrap" id="oaWrap">
+      <div class="oa-empty">点击「查询」加载所有广告出单归因</div>
     </div>
   </div>
 
@@ -1322,14 +1459,17 @@ function switchTab(t) {
   const isQuery = (t === "query");
   const isSimple = (t === "simple");
   const isTermData = (t === "termData");
-  MODE = isQuery ? "db" : (isTermData ? "term" : "live");
+  const isOrderAnalysis = (t === "orderAnalysis");
+  MODE = isQuery ? "db" : (isTermData ? "term" : (isOrderAnalysis ? "orders" : "live"));
   $("tabCollect").classList.toggle("on", t === "collect");
   $("tabSimple").classList.toggle("on", isSimple);
   $("tabTermData").classList.toggle("on", isTermData);
+  $("tabOrderAnalysis").classList.toggle("on", isOrderAnalysis);
   $("tabQuery").classList.toggle("on", isQuery);
   $("panelCollect").style.display = t === "collect" ? "block" : "none";
   $("panelSimple").style.display = isSimple ? "block" : "none";
   $("panelTermData").style.display = isTermData ? "flex" : "none";
+  $("panelOrderAnalysis").style.display = isOrderAnalysis ? "block" : "none";
   $("panelQuery").style.display = isQuery ? "block" : "none";
   if (!isQuery) $("result").style.display = "none";
   if (isQuery) {
@@ -1349,6 +1489,9 @@ function switchTab(t) {
     loadSimpleCampaigns();
   } else if (isTermData) {
     loadTermData();
+  } else if (isOrderAnalysis) {
+    bindOrderAnalysisControls();
+    if (!OA.loaded) loadOrderAnalysis();
   } else {
     $("dbInfo").textContent = "";
     $("result").style.display = "none";
@@ -1868,7 +2011,7 @@ function pollTranslations() {
         if (zh) { ZH_TRANS[q] = zh; TRANS_PENDING.delete(q); got = true; }
       });
       if (got && (curLevel === "search" || curLevel === "competitor")) renderBody();
-      if (got) refreshTermDataIfVisible();
+      if (got) { refreshTermDataIfVisible(); refreshOaTranslations(); }
       if (!pending.length || (d.job && d.job.running === false && !got)) {
         clearInterval(TRANS_TIMER); TRANS_TIMER = null;
       }
@@ -1888,6 +2031,510 @@ function enumerateDays(a, b) {
 }
 
 function todayStr(o = 0) { const d = new Date(); d.setDate(d.getDate() + o); return d.toISOString().slice(0, 10); }
+
+/* ---------------- 出单分析 ---------------- */
+const OA = { loaded: false, loading: false, rows: [], summary: {}, warnings: [], viewMode: "grouped", colWidths: null };
+
+function oaZhText(term) {
+  const t = String(term || "");
+  if (ZH_TRANS[t]) return ZH_TRANS[t];
+  if (TRANS_ERROR) return "未配置";
+  return "翻译中…";
+}
+
+function refreshOaTranslations() {
+  const wrap = $("oaWrap");
+  if (!wrap) return;
+  wrap.querySelectorAll("[data-oa-zh]").forEach(el => {
+    const t = el.dataset.oaZh || "";
+    const zh = ZH_TRANS[t];
+    if (zh) {
+      el.textContent = zh;
+      el.classList.remove("oa-zh-pending");
+      el.title = "中文翻译：" + zh;
+    } else if (TRANS_ERROR) {
+      el.textContent = "未配置";
+      el.classList.remove("oa-zh-pending");
+    } else {
+      el.textContent = "翻译中…";
+      el.classList.add("oa-zh-pending");
+    }
+  });
+}
+
+async function queueOaTranslations(terms) {
+  const uniq = [...new Set((terms || []).map(x => String(x || "").trim()).filter(Boolean))];
+  if (!uniq.length) return;
+  const missing = uniq.filter(q => !ZH_TRANS[q] && !TRANS_REQUESTED.has(q));
+  if (!missing.length) {
+    if (TRANS_PENDING.size) pollTranslations();
+    refreshOaTranslations();
+    return;
+  }
+  missing.forEach(q => TRANS_REQUESTED.add(q));
+  try {
+    const r = await fetch("/api/translate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "search_term", sources: missing }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+    if (d.available === false) {
+      TRANS_ERROR = "WorkBuddy 未配置";
+      refreshOaTranslations();
+      return;
+    }
+    TRANS_ERROR = "";
+    Object.assign(ZH_TRANS, d.translations || {});
+    (d.pending || []).forEach(q => TRANS_PENDING.add(q));
+    refreshOaTranslations();
+    if (TRANS_PENDING.size) pollTranslations();
+  } catch (e) {
+    TRANS_ERROR = String(e.message || e).slice(0, 80);
+    refreshOaTranslations();
+  }
+}
+
+function oaSetFiltersCollapsed(collapsed) {
+  const panel = $("panelOrderAnalysis");
+  const box = $("oaFilters");
+  if (!panel || !box) return;
+  box.style.display = collapsed ? "none" : "";
+  panel.classList.toggle("oa-collapsed", collapsed);
+  const btn = $("oaToggle");
+  if (btn) btn.textContent = collapsed ? "展开筛选 ▼" : "收起筛选 ▲";
+  try { localStorage.setItem("oaFiltersCollapsed", collapsed ? "1" : "0"); } catch (e) { /* ignore */ }
+}
+
+function oaSyncViewToggle() {
+  const merged = OA.viewMode === "merged";
+  const btn = $("oaViewToggle");
+  if (btn) btn.textContent = merged ? "归集视图" : "合并单元格视图";
+  ["oaExpandAll", "oaCollapseAll"].forEach(id => {
+    const el = $(id);
+    if (el) el.style.display = merged ? "none" : "";
+  });
+}
+
+function bindOrderAnalysisControls() {
+  if ($("oaQuery").dataset.bound) return;
+  $("oaQuery").dataset.bound = "1";
+  $("oaViewToggle").onclick = () => {
+    OA.viewMode = OA.viewMode === "merged" ? "grouped" : "merged";
+    try { localStorage.setItem("oaViewMode", OA.viewMode); } catch (e) { /* ignore */ }
+    oaSyncViewToggle();
+    renderOrderAnalysis({ rows: OA.rows, summary: OA.summary, warnings: OA.warnings });
+  };
+  let savedView = "grouped";
+  try { savedView = localStorage.getItem("oaViewMode") || "grouped"; } catch (e) { /* ignore */ }
+  OA.viewMode = savedView === "merged" ? "merged" : "grouped";
+  oaSyncViewToggle();
+  $("oaQuery").onclick = () => loadOrderAnalysis();
+  $("oaRefresh").onclick = () => loadOrderAnalysis(true);
+  $("oaSearch").onkeydown = (e) => { if (e.key === "Enter") loadOrderAnalysis(); };
+  $("oaType").onchange = () => loadOrderAnalysis();
+  $("oaExpandAll").onclick = () => oaSetAllCollapsed(false);
+  $("oaCollapseAll").onclick = () => oaSetAllCollapsed(true);
+  $("oaToggle").onclick = () => {
+    const collapsed = !$("panelOrderAnalysis").classList.contains("oa-collapsed");
+    oaSetFiltersCollapsed(collapsed);
+  };
+  let saved = false;
+  try { saved = localStorage.getItem("oaFiltersCollapsed") === "1"; } catch (e) { /* ignore */ }
+  oaSetFiltersCollapsed(saved);
+}
+
+function oaSetAllCollapsed(collapsed) {
+  const wrap = $("oaWrap");
+  if (!wrap) return;
+  wrap.querySelectorAll("tr.oa-grp-parent,tr.oa-grp-child").forEach(tr =>
+    tr.classList.toggle("collapsed", collapsed));
+  wrap.querySelectorAll("tr.oa-grp-child,tr.oa-order-row").forEach(tr => {
+    tr.style.display = collapsed ? "none" : "";
+  });
+}
+
+async function loadOrderAnalysis(refreshMissing = false) {
+  if (OA.loading) return;
+  OA.loading = true;
+  const qs = new URLSearchParams();
+  const s = $("oaStart").value || "", e = $("oaEnd").value || "";
+  if (s) qs.set("start", s);
+  if (e) qs.set("end", e);
+  if ($("oaType").value) qs.set("targeting_type", $("oaType").value);
+  const kw = ($("oaSearch").value || "").trim();
+  if (kw) qs.set("q", kw);
+  if (refreshMissing) qs.set("refresh_missing", "1");
+  const qbtn = $("oaQuery"), rbtn = $("oaRefresh");
+  qbtn.disabled = true; rbtn.disabled = true;
+  if (refreshMissing) {
+    qbtn.textContent = "补拉中…"; rbtn.textContent = "补拉中…";
+    $("oaInfo").textContent = "正在调用赛狐接口补拉缺失明细（可能需要 1-2 分钟）…";
+  } else {
+    qbtn.textContent = "查询中…";
+    $("oaInfo").textContent = "加载中…";
+  }
+  try {
+    const r = await fetch("/api/daily/orders/analysis?" + qs.toString());
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+    OA.rows = d.rows || [];
+    OA.summary = d.summary || {};
+    OA.warnings = d.warnings || [];
+    OA.loaded = true;
+    renderOrderAnalysis(d);
+  } catch (err) {
+    $("oaInfo").textContent = "";
+    $("oaWrap").innerHTML = `<div class="oa-empty">加载失败：${esc((err && err.message) || err)}</div>`;
+  } finally {
+    OA.loading = false;
+    qbtn.disabled = false; qbtn.textContent = "查询";
+    rbtn.disabled = false; rbtn.textContent = "补拉缺失明细";
+  }
+}
+
+function applyOaColumnResize() {
+  const table = $("oaWrap") && $("oaWrap").querySelector("table");
+  if (!table) return;
+  const ths = [...table.querySelectorAll("thead th")];
+  if (!ths.length) return;
+  if (!OA.colWidths) {
+    try { OA.colWidths = JSON.parse(localStorage.getItem("oaColWidths") || "{}") || {}; }
+    catch (e) { OA.colWidths = {}; }
+  }
+  const key = OA.viewMode || "grouped";
+  let widths = Array.isArray(OA.colWidths[key]) ? OA.colWidths[key] : null;
+  if (!widths || widths.length !== ths.length) {
+    widths = ths.map(th => Math.max(44, Math.round(th.getBoundingClientRect().width)));
+    OA.colWidths[key] = widths;
+  }
+  const colgroup = document.createElement("colgroup");
+  const cols = widths.map(w => {
+    const col = document.createElement("col");
+    col.style.width = w + "px";
+    colgroup.appendChild(col);
+    return col;
+  });
+  table.insertBefore(colgroup, table.firstChild);
+  table.style.tableLayout = "fixed";
+  table.style.width = widths.reduce((a, b) => a + b, 0) + "px";
+  table.style.minWidth = table.style.width;
+  ths.forEach((th, i) => {
+    th.style.position = "sticky";
+    const handle = document.createElement("span");
+    handle.className = "oa-col-resizer";
+    handle.title = "拖动调整列宽";
+    handle.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const startX = ev.clientX;
+      const startW = widths[i];
+      document.body.classList.add("oa-resizing");
+      const onMove = (e2) => {
+        const w = Math.max(36, Math.round(startW + e2.clientX - startX));
+        widths[i] = w;
+        cols[i].style.width = w + "px";
+        const total = widths.reduce((a, b) => a + b, 0);
+        table.style.width = total + "px";
+        table.style.minWidth = total + "px";
+      };
+      const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        document.body.classList.remove("oa-resizing");
+        OA.colWidths[key] = widths.slice();
+        try { localStorage.setItem("oaColWidths", JSON.stringify(OA.colWidths)); } catch (e) { /* ignore */ }
+      };
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    });
+    th.appendChild(handle);
+  });
+}
+
+function renderOrderAnalysis(d) {
+  const s = (d && d.summary) || {};
+  const rows = (d && d.rows) || [];
+  const termColorMap = new Map();
+  const termCounts = new Map();
+  rows.forEach(r => {
+    (Array.isArray(r.search_terms) ? r.search_terms : []).forEach(t => {
+      const x = String(t || "").trim();
+      if (x) termCounts.set(x, (termCounts.get(x) || 0) + 1);
+    });
+  });
+  const repeatedTerms = [...termCounts.entries()].filter(([, n]) => n > 1).map(([t]) => t);
+  repeatedTerms.forEach((t, i) => {
+    const hue = Math.round((i * 360 / Math.max(repeatedTerms.length, 1) + 18) % 360);
+    termColorMap.set(t, { bg: `hsl(${hue}, 78%, 85%)`, fg: `hsl(${hue}, 55%, 24%)` });
+  });
+  const splitVals = (v) => String(v || "").split("、").map(x => x.trim()).filter(Boolean);
+  const placementTagClass = {
+    "搜索结果顶部": "oa-chip-top",
+    "搜索结果其余位置": "oa-chip-rest",
+    "商品详情页": "oa-chip-page",
+    "站外": "oa-chip-off",
+  };
+  const matchTagClass = {
+    "紧密匹配": "oa-chip-m-close",
+    "宽泛匹配": "oa-chip-m-loose",
+    "同类商品": "oa-chip-m-sub",
+    "关联商品": "oa-chip-m-com",
+    "广泛匹配": "oa-chip-m-broad",
+    "词组匹配": "oa-chip-m-phrase",
+    "精准匹配": "oa-chip-m-exact",
+    "ASIN 扩展": "oa-chip-m-other",
+    "同 ASIN": "oa-chip-m-other",
+  };
+  const chipHtml = (vals, kind = "") => {
+    const list = splitVals(vals);
+    if (!list.length) return `<span class="muted">-</span>`;
+    return list.map(t => {
+      const map = kind === "placement" ? placementTagClass
+        : (kind === "match" ? matchTagClass : {});
+      const cls = map[t] ? ` ${map[t]}` : "";
+      return `<span class="oa-chip${cls}">${esc(t)}</span>`;
+    }).join("");
+  };
+  const kpis = [
+    ["订单数", fmtN(s.orders), "hot"],
+    ["件数", fmtN(s.units), "hot"],
+    ["销售额", money(s.sales), ""],
+    ["花费", money(s.cost), ""],
+    ["父 ASIN", fmtN(s.parents), ""],
+    ["子 SKU", fmtN(s.children), ""],
+    ["活动数", fmtN(s.campaigns), ""],
+    ["搜索词单", fmtN(s.keyword_orders), "hot"],
+    ["搜索ASIN单", fmtN(s.asin_orders), "hot"],
+    ["未归因单", fmtN(s.unattributed_orders), ""],
+  ];
+  $("oaKpis").innerHTML = kpis.map(([k, v, cls]) =>
+    `<div class="oa-kpi ${cls}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join("");
+  const warnings = (d && d.warnings) || [];
+  $("oaWarn").innerHTML = warnings.length
+    ? `<div class="oa-warn">提醒：${warnings.map(esc).join("；")}</div>` : "";
+  $("oaInfo").textContent = rows.length
+    ? `共 ${rows.length} 条归因记录 · 订单 ${fmtN(s.orders)} 单 · 父ASIN ${fmtN(s.parents)} 个 · 活动 ${fmtN(s.campaigns)} 个`
+    : "";
+  if (!rows.length) {
+    $("oaWrap").innerHTML = `<div class="oa-empty">所选条件下没有广告出单记录</div>`;
+    return;
+  }
+  const cp = (text, label, cls = "") => {
+    const v = String(text == null ? "" : text);
+    if (!v) return `<span class="${cls}">-</span>`;
+    return `<span class="${cls} copy-text" title="点击复制${esc(label)}：${esc(v)}" data-copy="${esc(v)}" data-label="${esc(label)}">${esc(v)}</span>`;
+  };
+  const orderCells = (r) => {
+    const missing = r.detail_missing ? `<span class="oa-badge missing">明细缺失</span>` : "";
+    const typeCls = r.targeting_type === "manual" ? "manual" : "auto";
+    const terms = (Array.isArray(r.search_terms) && r.search_terms.length)
+      ? r.search_terms : (r.search_term ? [r.search_term] : []);
+    const asins = (Array.isArray(r.search_asins) && r.search_asins.length)
+      ? r.search_asins : (r.search_asin ? [r.search_asin] : []);
+    const termHtml = terms.length ? terms.map(t => {
+      const tc = termColorMap.get(String(t || "").trim());
+      const cls = tc ? "oa-srch oa-srch-term copy-text" : "oa-srch copy-text";
+      const style = tc ? ` style="background:${tc.bg};color:${tc.fg}"` : "";
+      return `<div class="oa-srch-item">
+        <div class="oa-srch-line">
+          <span class="${cls}" title="点击复制搜索词：${esc(t)}"${style}
+            data-copy="${esc(t)}" data-label="搜索词">${esc(t)}</span>
+          <a class="jump-btn" href="https://www.amazon.co.jp/s?k=${encodeURIComponent(t)}"
+            target="_blank" rel="noreferrer" title="打开亚马逊搜索页：${esc(t)}">↗</a>
+        </div>
+        <span class="oa-zh${ZH_TRANS[t] ? "" : " oa-zh-pending"}" data-oa-zh="${esc(t)}"
+          title="中文翻译">${esc(oaZhText(t))}</span>
+      </div>`;
+    }).join("") : `<span class="muted">-</span>`;
+    const asinHtml = asins.length ? asins.map(a => `<div class="oa-srch-item">
+        <div class="oa-srch-line">
+          <span class="oa-srch copy-text" title="点击复制搜索ASIN：${esc(a)}"
+            data-copy="${esc(a)}" data-label="搜索ASIN">${esc(a)}</span>
+          <a class="jump-btn" href="https://www.amazon.co.jp/dp/${encodeURIComponent(a)}"
+            target="_blank" rel="noreferrer" title="打开亚马逊商品详情页：${esc(a)}">↗</a>
+        </div>
+      </div>`).join("") : `<span class="muted">-</span>`;
+    const hs = Array.isArray(r.hours) ? r.hours : [];
+    const hourText = hs.length
+      ? hs.map(h => `${String(h).padStart(2, "0")}-${String(h + 1).padStart(2, "0")}`).join("、")
+      : String(r.hour_text || "").replace(/:00/g, "");
+    return `<td><span class="oa-main">${esc(r.date || "-")}</span>${hourText ? `<span class="oa-sub oa-time">${esc(hourText)}</span>` : ""}</td>
+      <td>${cp(r.campaign_name, "广告活动", "oa-main oa-camp")}<span class="oa-sub oa-camp" title="${esc(r.ad_group_name || "")}">${esc(r.ad_group_name || "")}</span></td>
+      <td><span class="oa-badge ${typeCls}">${esc(r.targeting_label || r.targeting_type || "-")}</span> ${missing}</td>
+      <td><span class="oa-wrap-text" title="${esc(r.targeting || "")}">${esc(r.targeting || "-")}</span></td>
+      <td title="${esc(r.placement || "")}">${chipHtml(r.placement, "placement")}</td>
+      <td>${termHtml}</td>
+      <td>${asinHtml}</td>
+      <td title="${esc(r.match_type || "")}">${chipHtml(r.match_type, "match")}</td>
+      <td class="oa-num">${fmtN(r.units)}</td>
+      <td class="oa-num">${money(r.sales)}</td>
+      <td class="oa-num">${money(r.cost)}</td>`;
+  };
+
+  // 归集：父SKU -> 子SKU -> 订单
+  const parents = new Map();
+  rows.forEach(r => {
+    const ps = String(r.parent_sku || ""), pa = String(r.parent_asin || "");
+    const cs = String(r.child_sku || ""), ca = String(r.child_asin || "");
+    const pKey = `${ps}||${pa}`, cKey = `${cs}||${ca}`;
+    if (!parents.has(pKey)) {
+      parents.set(pKey, {
+        parent_sku: ps, parent_asin: pa, label: String(r.product_label || ""),
+        children: new Map(), orders: 0, units: 0, sales: 0, cost: 0,
+      });
+    }
+    const pg = parents.get(pKey);
+    if (!pg.label && r.product_label) pg.label = String(r.product_label);
+    if (!pg.children.has(cKey)) {
+      pg.children.set(cKey, {
+        child_sku: cs, child_asin: ca, rows: [], orders: 0, units: 0, sales: 0, cost: 0,
+      });
+    }
+    const cg = pg.children.get(cKey);
+    const o = Number(r.orders) || 0, u = Number(r.units) || 0,
+          sv = Number(r.sales) || 0, c = Number(r.cost) || 0;
+    cg.rows.push(r); cg.orders += o; cg.units += u; cg.sales += sv; cg.cost += c;
+    pg.orders += o; pg.units += u; pg.sales += sv; pg.cost += c;
+  });
+
+  const merged = OA.viewMode === "merged";
+  oaSyncViewToggle();
+
+  if (merged) {
+    const parts = [];
+    parents.forEach(pg => {
+      const pName = pg.parent_sku || pg.parent_asin || "未知父SKU";
+      let pRows = 0;
+      pg.children.forEach(cg => { pRows += cg.rows.length; });
+      let pDone = false;
+      pg.children.forEach(cg => {
+        const cRows = cg.rows.length;
+        const cName = cg.child_sku || cg.child_asin || "未知子SKU";
+        let cDone = false;
+        cg.rows.forEach(r => {
+          let cCell = "", pCell = "";
+          if (!cDone) {
+            const cCopy = `<span class="oa-merged-name copy-text" title="点击复制子SKU：${esc(cName)}"
+                data-copy="${esc(cg.child_sku || cg.child_asin || "")}" data-label="子SKU">${esc(cName)}</span>`;
+            if (cRows === 1) {
+              cCell = `<td class="oa-merged-child oa-merged-single" rowspan="1"
+                title="${esc(cg.child_asin ? "子ASIN " + cg.child_asin : "")}">
+                ${cCopy}
+                ${cg.child_asin ? `<span class="oa-merged-asin">${esc(cg.child_asin)}</span>` : ""}
+              </td>`;
+            } else {
+              cCell = `<td class="oa-merged-child" rowspan="${cRows}">
+                <div class="oa-merged-head">${cCopy}</div>
+                ${cg.child_asin ? `<div class="oa-merged-asin">子ASIN ${esc(cg.child_asin)}</div>` : ""}
+                <div class="oa-merged-sum">订单 ${fmtN(cg.orders)} · 件数 ${fmtN(cg.units)}<br>
+                  销售额 ${money(cg.sales)} · 花费 ${money(cg.cost)}</div>
+              </td>`;
+            }
+            cDone = true;
+          }
+          if (!pDone) {
+            const pCopy = `<span class="oa-merged-name copy-text" title="点击复制父SKU：${esc(pName)}"
+                data-copy="${esc(pg.parent_sku || pg.parent_asin || "")}" data-label="父SKU">${esc(pName)}</span>`;
+            if (pRows === 1) {
+              pCell = `<td class="oa-merged-parent oa-merged-single" rowspan="1"
+                title="${esc([pg.parent_asin ? "父ASIN " + pg.parent_asin : "", pg.label].filter(Boolean).join(" · "))}">
+                ${pCopy}
+                ${pg.parent_asin ? `<span class="oa-merged-asin">${esc(pg.parent_asin)}</span>` : ""}
+              </td>`;
+            } else {
+              pCell = `<td class="oa-merged-parent" rowspan="${pRows}">
+                <div class="oa-merged-head">${pCopy}</div>
+                ${(pg.parent_asin || pg.label) ? `<div class="oa-merged-asin">${esc([pg.parent_asin ? "父ASIN " + pg.parent_asin : "", pg.label].filter(Boolean).join(" · "))}</div>` : ""}
+                <div class="oa-merged-sum">子SKU ${pg.children.size} · 订单 ${fmtN(pg.orders)} ·
+                  件数 ${fmtN(pg.units)}<br>销售额 ${money(pg.sales)} · 花费 ${money(pg.cost)}</div>
+              </td>`;
+            }
+            pDone = true;
+          }
+          parts.push(`<tr class="oa-merged-row">${pCell}${cCell}${orderCells(r)}</tr>`);
+        });
+      });
+    });
+    $("oaWrap").innerHTML = `<table class="dt oa-merged-table">
+      <thead><tr>
+        <th>父SKU</th><th>子SKU</th>
+        <th>日期 / 时间</th><th>活动 / 广告组</th><th>类型</th><th>投放</th><th>广告位</th>
+        <th>搜索词</th><th>搜索ASIN</th><th>匹配类型</th><th>件数</th><th>销售额</th><th>花费</th>
+      </tr></thead><tbody>${parts.join("")}</tbody></table>`;
+  } else {
+    const parts = [];
+    let pi = 0;
+    parents.forEach(pg => {
+      const pidx = pi++;
+      const pName = pg.parent_sku || pg.parent_asin || "未知父SKU";
+      const pMeta = [pg.parent_asin ? `父ASIN ${pg.parent_asin}` : "",
+                     pg.label ? pg.label : ""].filter(Boolean).join(" · ");
+      parts.push(`<tr class="oa-grp-parent" data-pg="${pidx}"><td colspan="11">
+        <span class="oa-grp-toggle">▾</span><span class="oa-grp-tag parent">父SKU</span>
+        <span class="oa-grp-name copy-text" title="点击复制父SKU：${esc(pName)}"
+          data-copy="${esc(pg.parent_sku || pg.parent_asin || "")}" data-label="父SKU">${esc(pName)}</span>
+        ${pMeta ? ` <span class="muted" style="font-weight:400">· ${esc(pMeta)}</span>` : ""}
+        <span class="oa-grp-sum">子SKU <b>${pg.children.size}</b> · 订单 <b>${fmtN(pg.orders)}</b> ·
+          件数 <b>${fmtN(pg.units)}</b> · 销售额 ${money(pg.sales)} · 花费 ${money(pg.cost)}</span>
+      </td></tr>`);
+      let ci = 0;
+      pg.children.forEach(cg => {
+        const cgid = `${pidx}-${ci++}`;
+        const cName = cg.child_sku || cg.child_asin || "未知子SKU";
+        const cMeta = cg.child_asin ? `子ASIN ${cg.child_asin}` : "";
+        parts.push(`<tr class="oa-grp-child" data-pg="${pidx}" data-cg="${cgid}"><td colspan="11">
+          <span class="oa-grp-toggle">▾</span><span class="oa-grp-tag child">子SKU</span>
+          <span class="oa-grp-name copy-text" title="点击复制子SKU：${esc(cName)}"
+            data-copy="${esc(cg.child_sku || cg.child_asin || "")}" data-label="子SKU">${esc(cName)}</span>
+          ${cMeta ? ` <span class="muted">· ${esc(cMeta)}</span>` : ""}
+          <span class="oa-grp-sum">订单 <b>${fmtN(cg.orders)}</b> · 件数 <b>${fmtN(cg.units)}</b> ·
+            销售额 ${money(cg.sales)} · 花费 ${money(cg.cost)}</span>
+        </td></tr>`);
+        cg.rows.forEach(r => {
+          parts.push(`<tr class="oa-order-row" data-pg="${pidx}" data-cg="${cgid}">${orderCells(r)}</tr>`);
+        });
+      });
+    });
+    $("oaWrap").innerHTML = `<table class="dt">
+      <thead><tr>
+        <th>日期 / 时间</th><th>活动 / 广告组</th><th>类型</th><th>投放</th><th>广告位</th>
+        <th>搜索词</th><th>搜索ASIN</th><th>匹配类型</th><th>件数</th><th>销售额</th><th>花费</th>
+      </tr></thead><tbody>${parts.join("")}</tbody></table>`;
+
+    $("oaWrap").querySelectorAll("tr.oa-grp-parent").forEach(tr => tr.onclick = (e) => {
+      if (e.target.closest("[data-copy]")) return;
+      const pg = tr.dataset.pg;
+      const collapsed = tr.classList.toggle("collapsed");
+      $("oaWrap").querySelectorAll(`tr[data-pg="${pg}"]`).forEach(x => {
+        if (x === tr) return;
+        if (x.classList.contains("oa-grp-child")) {
+          x.style.display = collapsed ? "none" : (x.classList.contains("collapsed") ? "none" : "");
+        } else if (x.classList.contains("oa-order-row")) {
+          if (collapsed) x.style.display = "none";
+          else {
+            const ctr = $("oaWrap").querySelector(`tr.oa-grp-child[data-cg="${x.dataset.cg}"]`);
+            x.style.display = (ctr && ctr.classList.contains("collapsed")) ? "none" : "";
+          }
+        }
+      });
+    });
+    $("oaWrap").querySelectorAll("tr.oa-grp-child").forEach(tr => tr.onclick = (e) => {
+      if (e.target.closest("[data-copy]")) return;
+      const cg = tr.dataset.cg;
+      const collapsed = tr.classList.toggle("collapsed");
+      $("oaWrap").querySelectorAll(`tr.oa-order-row[data-cg="${cg}"]`).forEach(x => {
+        x.style.display = collapsed ? "none" : "";
+      });
+    });
+  }
+  applyOaColumnResize();
+  const allTerms = [];
+  rows.forEach(r => {
+    (Array.isArray(r.search_terms) ? r.search_terms : []).forEach(t => allTerms.push(t));
+  });
+  queueOaTranslations(allTerms);
+}
 
 (async function init() {
   $("start").value = todayStr(-1); $("end").value = todayStr(-1);
@@ -1957,7 +2604,7 @@ function todayStr(o = 0) { const d = new Date(); d.setDate(d.getDate() + o); ret
   } catch (e) { $("statusTag").textContent = "后端未连接"; }
   // 默认进入「搜索数据」；显式带 tab 参数时按参数进入。
   const tab = new URLSearchParams(location.search).get("tab");
-  switchTab(["query", "termData", "collect", "simple"].includes(tab) ? tab : "termData");
+  switchTab(["query", "termData", "orderAnalysis", "collect", "simple"].includes(tab) ? tab : "termData");
 })();
 
 /* 查活动 */

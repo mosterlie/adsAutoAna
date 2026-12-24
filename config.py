@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """赛狐广告数据采集与展示 - 全局配置"""
 import os
+import sys
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -17,6 +18,10 @@ CDP_URL = "http://127.0.0.1:9222"
 CHROME_AUTO_START = True
 CHROME_DEBUG_USER_DATA = r"C:\ChromeDebugUser"
 CHROME_EXE_CANDIDATES = [
+    # macOS: 优先用带 CTRL 黄标图标的 9222 专用副本（~/Applications/Chrome CTRL.app）
+    *([os.path.expanduser(
+        "~/Applications/Chrome CTRL.app/Contents/MacOS/Google Chrome")]
+      if sys.platform == "darwin" else []),
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
     os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),

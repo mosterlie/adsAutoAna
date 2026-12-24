@@ -2341,7 +2341,6 @@ const ol = {
 
 /* 原站默认列: key / 表头名 / 取值字段(可多字段合成一列) / 渲染类型 */
 const OL_COLUMNS = [
-  { key: "onlineStatus", label: "状态", fields: ["onlineStatus"], type: "status" },
   { key: "image", label: "图片", fields: ["mainBigImage"], type: "image" },
   { key: "asinSku", label: "ASIN/MSKU", fields: ["asin", "sku"], type: "asinlink" },
   // 商品标识 = 本地 Ollama 解析标题得到的「这是什么」(≤5 个词), 展示在标题列之前
@@ -2353,9 +2352,9 @@ const OL_COLUMNS = [
   // 只在「父体」视图显示, 见 renderOnline() 的 cols 过滤
   { key: "amazonLink", label: "亚马逊链接", fields: [], type: "amazonlink" },
   { key: "purchaseLink", label: "采购链接", fields: [], type: "purchaselink" },
-  { key: "title", label: "标题", fields: ["title"], type: "title" },
-  // 原「分析」列替换为价格列: 父体 = 全部子体售价中位数
+  // 原「分析」列替换为价格列: 父体 = 全部子体售价中位数(放到标题列前边)
   { key: "priceMedian", label: "价格", fields: ["priceMedian"], type: "medianprice" },
+  { key: "title", label: "标题", fields: ["title"], type: "title" },
   { key: "variationChildStr", label: "属性", fields: ["variationChildStr"] },
   { key: "variationAttrZh", label: "属性翻译", fields: [], type: "attrZh" },
   { key: "labelName", label: "产品标签", fields: ["labelName"] },
@@ -2464,6 +2463,15 @@ async function toggleMark(r, mark) {
 /* 单列渲染 */
 function olCell(col, r) {
   const g = (k) => r[k];
+  // 父体行的 parentAsin / parentSku 可能为空: 展示与排序统一回退到自身 asin / sku
+  if (col.key === "parentAsin") {
+    return olPlain(olVal(g("parentAsin")) || olVal(g("asin")));
+  }
+  if (col.key === "parentSku") {
+    const v = olVal(g("parentSku"))
+      || (String(olVal(g("isVariation"))) === "1" ? olVal(g("sku")) : "");
+    return olPlain(v);
+  }
   switch (col.type) {
     case "status": {
       const v = String(olVal(g("onlineStatus")));
@@ -2558,8 +2566,15 @@ function olCell(col, r) {
                       data-mark="fail" data-pa="${esc(olRowParent(r))}" title="标记该品为「不通过」(再点一次取消)">不通过</button>
               <button class="btn btn-mini" data-ops="1">详情</button>
               <button class="btn btn-mini" data-fill="${esc(r.asin || "")}" title="从亚马逊商品页抓取星级/评分数/排名">补全评分</button>`;
-    case "money":
+    case "money": {
+      if (col.key === "standardPrice" && String(olVal(r.isVariation)) === "1") {
+        const own = Number(olVal(r.standardPrice) || 0);
+        const med = Number(r._price_median || 0);
+        const v = own || med;
+        if (v) return `<span title="${med ? "父体价格 = 该父体下子体售价的中位数" : ""}">${olMoney(v)}</span>`;
+      }
       return olMoney(col.fields.length ? g(col.fields[0]) : "");
+    }
     case "money2": {
       const a = olVal(g(col.fields[0])), b = olVal(g(col.fields[1]));
       return a === "" && b === "" ? "-" : `${a === "" ? "-" : olMoney(a)} ${b === "" ? "-" : esc(b)}`;
